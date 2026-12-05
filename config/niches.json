@@ -1,0 +1,33 @@
+{
+  "_comment": "Owner decisions 2026-12-05: English, global audience; commentary only, never raw show/film footage. Each run takes the next niche in 'rotation'; if that niche has no usable topic, the next one is tried.",
+  "rotation": ["watchlist", "movies_tv", "viral", "gaming"],
+  "repeat_after_days": 4,
+  "watchlist_repeat_after_days": 2,
+  "niches": {
+    "movies_tv": "Movies, TV shows, streaming series, reality TV, trailers, casting, box office, celebrity entertainment news",
+    "viral": "Viral internet moments, memes, influencer/creator drama, pop-culture stories people are talking about",
+    "gaming": "Video games: releases, trailers, updates, esports moments, gaming news (any game)"
+  },
+  "watchlist": [
+    {
+      "topic": "Avengers: Doomsday",
+      "niche": "movies_tv",
+      "until": "2027-02-15",
+      "wiki": "Avengers: Doomsday",
+      "tmdb_query": "Avengers: Doomsday",
+      "tmdb_type": "movie",
+      "angles": ["what we know so far", "biggest theory", "returning characters", "box office and reviews once out", "Doctor Doom explained"]
+    },
+    {
+      "topic": "Bigg Boss (Hindi) current season",
+      "niche": "movies_tv",
+      "until": "2027-02-15",
+      "wiki_search": "Bigg Boss Hindi season",
+      "wiki_pick_latest": "^Bigg Boss \\(Hindi season (\\d+)\\)$",
+      "tmdb_query": "Bigg Boss",
+      "tmdb_type": "tv",
+      "angles": ["this week's eviction", "biggest fight this week", "who is winning", "contestant power ranking", "most controversial moment"]
+    }
+  ],
+  "skip_rules": "Skip anything about: deaths, obituaries, illness, accidents, disasters, shootings or crime victims, politics, elections, wars, religion, sports scores and fixtures, weather, stock prices, adult content. These are not advertiser-friendly (YouTube limits ads on them) or off-niche."
+}

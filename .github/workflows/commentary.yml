@@ -1,0 +1,113 @@
+# Make one Playright Vault commentary Short: trending topic -> facts -> script -> owner's cloned voice -> stills
+# render -> quality check -> upload. This repo is PUBLIC (unlimited free minutes): secrets stay encrypted, but logs
+# are readable, so nothing personal is printed and the video is only kept as an artifact if the upload fails.
+#
+# SCHEDULE IS OFF until the owner approves a test Short. Then add:
+#   schedule:
+#     - cron: "0 10 * * *"   # -> public ~15:30 UTC (8:30 pm PKT, 10:30 am US Eastern)
+#     - cron: "0 18 * * *"   # -> public ~23:30 UTC (4:30 am PKT, 6:30 pm US Eastern)
+name: Make a commentary Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      niche:
+        description: "Force a niche (watchlist, movies_tv, viral, gaming) or leave empty for the rotation"
+        required: false
+        default: ""
+      auto_publish:
+        description: "Schedule it public if the quality check passes (otherwise upload PRIVATE)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write          # commits state/used.json after a successful upload
+
+concurrency:
+  group: commentary
+  cancel-in-progress: false
+
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet omnivoice soundfile numpy pillow google-api-python-client google-auth
+      - name: 1. Pick the topic
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          FORCE_NICHE: ${{ github.event.inputs.niche }}
+        run: python -u scripts/trends.py
+      - name: 2. Collect the facts
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: python -u scripts/facts.py
+      - name: 3. Write the script (with a fact-check pass)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python -u scripts/script.py
+      - name: 4. Collect the pictures
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+          PEXELS_KEY: ${{ secrets.PEXELS_KEY }}
+        run: python -u scripts/images.py
+      - name: Decode the owner's mood references (secrets, temp folder only)
+        env:
+          CALM: ${{ secrets.VOICE_REF_B64 }}
+          EXCITED: ${{ secrets.VOICE_EXCITED_B64 }}
+          CURIOUS: ${{ secrets.VOICE_CURIOUS_B64 }}
+          INTENSE: ${{ secrets.VOICE_INTENSE_B64 }}
+          SAD: ${{ secrets.VOICE_SAD_B64 }}
+          SUSPENSE: ${{ secrets.VOICE_SUSPENSE_B64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/refs"
+          for m in calm excited curious intense sad suspense; do
+            v=$(printenv "${m^^}" || true)
+            if [ -z "$v" ]; then echo "mood $m: missing, falls back to calm"; continue; fi
+            printf '%s' "$v" | base64 -d > "$RUNNER_TEMP/refs/$m.ogg"
+            ffmpeg -v error -y -i "$RUNNER_TEMP/refs/$m.ogg" -ac 1 -ar 24000 "$RUNNER_TEMP/refs/$m.wav"
+            rm "$RUNNER_TEMP/refs/$m.ogg"
+            echo "mood $m: ready"
+          done
+      - name: 5. Voice (owner's cloned voice, one mood per line)
+        run: python -u scripts/voice.py --engine omnivoice --refs "$RUNNER_TEMP/refs"
+      - name: Remove the voice references
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/refs"
+      - name: 6. Render the vertical Short
+        run: python -u scripts/render.py
+      - name: Quality check (decides publish vs hold)
+        run: python -u scripts/check.py
+      - name: 7. Upload to Playright Vault
+        id: upload
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          AUTO_PUBLISH: ${{ (github.event_name == 'schedule' || github.event.inputs.auto_publish == 'true') && '1' || '' }}
+          PUBLISH_DELAY_HOURS: "2"
+          PUBLISH_SLOT_UTC: ${{ github.event.schedule == '0 10 * * *' && '15:30' || (github.event.schedule == '0 18 * * *' && '23:30' || '') }}
+        run: python -u scripts/upload.py
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.upload.outcome == 'failure'
+        with:
+          name: commentary-short
+          path: |
+            work/short.mp4
+            work/script.json
+          retention-days: 1
+      - name: Remember the topic
+        run: |
+          python -u scripts/record.py
+          git config user.name "playright-bot"
+          git config user.email "playright-bot@users.noreply.github.com"
+          git add state/used.json
+          git commit -q -m "Made a Short: $(python -c "import json; print(json.load(open('work/topic.json'))['title'])")"
+          git pull -q --rebase && git push -q
