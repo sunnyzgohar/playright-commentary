@@ -73,7 +73,8 @@ jobs:
           for m in calm excited curious intense sad suspense; do
             v=$(printenv "${m^^}" || true)
             if [ -z "$v" ]; then echo "mood $m: missing, falls back to calm"; continue; fi
-            printf '%s' "$v" | base64 -d > "$RUNNER_TEMP/refs/$m.ogg"
+            # strip a byte-order mark / line breaks a Windows-saved secret may carry, then decode
+            printf '%s' "$v" | sed '1s/^\xEF\xBB\xBF//' | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/refs/$m.ogg"
             ffmpeg -v error -y -i "$RUNNER_TEMP/refs/$m.ogg" -ac 1 -ar 24000 "$RUNNER_TEMP/refs/$m.wav"
             rm "$RUNNER_TEMP/refs/$m.ogg"
             echo "mood $m: ready"

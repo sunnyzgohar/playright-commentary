@@ -20,6 +20,12 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Sa
 # Wikimedia asks automated clients for a descriptive agent; a generic one (no personal details) is fine.
 WIKI_UA = "PlayrightCommentary/1.0 (automated research for an entertainment channel)"
 GROQ = "https://api.groq.com/openai/v1"
+
+# A secret saved from Windows PowerShell can carry an invisible byte-order mark (U+FEFF) in front, which breaks
+# HTTP headers and JSON parsing (first test run, 2026-12-06). Strip it from every secret we read.
+for _k in ("GROQ_API_KEY", "TMDB_TOKEN", "PEXELS_KEY", "YOUTUBE_TOKEN_JSON"):
+    if _k in os.environ:
+        os.environ[_k] = os.environ[_k].lstrip("﻿").strip()
 TEXT_PREFERENCE = ["openai/gpt-oss-120b", "llama-3.3-70b", "openai/gpt-oss-20b"]
 
 
