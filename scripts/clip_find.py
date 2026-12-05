@@ -1,0 +1,87 @@
+"""PC step 1 - list recent uploads of the official studio channels and pick this week's clips.
+
+Pick = most-viewed recent official uploads not used before (views are the audience's own vote), at most
+max_per_batch per channel so the week is varied. Bigg Boss channels count only uploads that are about Bigg Boss.
+
+    python scripts/clip_find.py USED_JSON COUNT   -> writes work/picks.json (a list)
+Exit 2 = PC offline (stop and try later).
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / "work"
+
+
+def listing(cid, n):
+    for attempt in range(3):
+        r = subprocess.run([sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--playlist-end", str(n),
+                            f"https://www.youtube.com/channel/{cid}/videos"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode == 0 and r.stdout.strip():
+            return json.loads(r.stdout).get("entries") or []
+        print(f"  could not list {cid}: {r.stderr.strip()[-160:]}", flush=True)
+    return None
+
+
+def main():
+    used_path, count = Path(sys.argv[1]), int(sys.argv[2])
+    used = set(json.loads(used_path.read_text(encoding="utf-8"))) if used_path.exists() else set()
+    cfg = json.loads((ROOT / "config" / "studios.json").read_text(encoding="utf-8"))
+    skip = [w.lower() for w in cfg["skip_title_words"]]
+    cands, failures = [], 0
+    for ch in cfg["channels"]:
+        entries = listing(ch["id"], cfg["recent_per_channel"])
+        if entries is None:
+            failures += 1
+            continue
+        kept = 0
+        for e in entries:
+            title = e.get("title") or ""
+            t = title.lower()
+            dur = e.get("duration") or 0
+            if e["id"] in used or "/shorts/" in (e.get("url") or ""):
+                continue
+            # whole words only: "live" must not match "alive", "press" not "impress"
+            if not (cfg["min_seconds"] <= dur <= ch.get("max_seconds", cfg["max_seconds"])) or \
+                    any(re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t) for w in skip):
+                continue
+            if ch.get("must_contain") and not any(w in t for w in ch["must_contain"]):
+                continue
+            cands.append({"id": e["id"], "title": title, "duration": dur, "views": e.get("view_count") or 0,
+                          "channel": ch["name"], "channel_id": ch["id"], "lang": ch["lang"],
+                          "cap": ch["max_per_batch"], "floor": ch.get("min_per_batch", 0),
+                          "url": f"https://www.youtube.com/watch?v={e['id']}"})
+            kept += 1
+        print(f"  {ch['name']:28s} {kept} usable of {len(entries)} recent", flush=True)
+    if failures == len(cfg["channels"]):
+        raise SystemExit(2)
+    cands.sort(key=lambda c: -c["views"])
+    per, picks = {}, []
+    # reserved slots first (owner asked for Bigg Boss: its episodes have far fewer views than film trailers and
+    # would never win on views alone); within the channel the most-viewed of its recent uploads go first
+    for ch in cfg["channels"]:
+        for c in [c for c in cands if c["channel"] == ch["name"]][:ch.get("min_per_batch", 0)]:
+            per[c["channel"]] = per.get(c["channel"], 0) + 1
+            picks.append(c)
+    for c in cands:
+        if c in picks:
+            continue
+        if per.get(c["channel"], 0) >= c["cap"]:
+            continue
+        per[c["channel"]] = per.get(c["channel"], 0) + 1
+        picks.append(c)
+        if len(picks) >= count:
+            break
+    WORK.mkdir(exist_ok=True)
+    (WORK / "picks.json").write_text(json.dumps(picks, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"picked {len(picks)}:", flush=True)
+    for p in picks:
+        print(f"  {p['views']:>11,}  {p['duration']:>4}s  {p['channel']:24s} {p['title'][:60]}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

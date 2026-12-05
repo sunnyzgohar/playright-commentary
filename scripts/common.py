@@ -79,13 +79,16 @@ def text_model():
     return _MODEL
 
 
-def chat_json(prompt, temperature=0.4, max_tokens=3000):
-    """One JSON-mode chat call; returns the parsed object (retries if the model breaks JSON)."""
+def chat_json(prompt, temperature=0.4, max_tokens=3000, effort=None):
+    """One JSON-mode chat call; returns the parsed object (retries if the model breaks JSON).
+    effort="low" keeps gpt-oss's hidden reasoning short, so it cannot eat the whole token allowance and return an
+    empty answer (seen 2026-12-06: json_validate_failed with an empty failed_generation)."""
+    body = {"model": text_model(), "temperature": temperature, "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": prompt}]}
+    if effort and "gpt-oss" in body["model"]:
+        body["reasoning_effort"] = effort
     for attempt in range(3):
-        r = http(GROQ + "/chat/completions", {"Authorization": "Bearer " + groq_key()},
-                 {"model": text_model(), "temperature": temperature, "max_tokens": max_tokens,
-                  "response_format": {"type": "json_object"},
-                  "messages": [{"role": "user", "content": prompt}]}, timeout=180)
+        r = http(GROQ + "/chat/completions", {"Authorization": "Bearer " + groq_key()}, body, timeout=180)
         text = re.sub(r"<think>.*?</think>", "", r["choices"][0]["message"]["content"], flags=re.S).strip()
         try:
             return json.loads(text)

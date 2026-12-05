@@ -1,0 +1,29 @@
+{
+  "_rule": "Owner decision 2026-12-06: footage ONLY from the rights holders' own verified YouTube channels (never fans/re-uploaders: a manual takedown is a strike). Ids resolved from YouTube on 2026-12-06, not guessed. Content ID claims are expected and accepted by the owner.",
+  "channels": [
+    {"name": "Marvel Entertainment", "id": "UCvC4D8onUfXzvjTOM-dBfEA", "lang": "en", "max_per_batch": 3},
+    {"name": "JioHotstar", "id": "UC0PTktRYpZXb6On0_zFKWIg", "lang": "hi", "max_per_batch": 3, "min_per_batch": 3,
+     "must_contain": ["bigg boss"],
+     "max_seconds": 5400, "_note": "Bigg Boss uploads here are ~66 min full episodes: audio first, then only the chosen section is downloaded"},
+    {"name": "Colors TV", "id": "UC55IWqFLDH1Xp7iu1_xknRA", "lang": "hi", "max_per_batch": 2, "must_contain": ["bigg boss"],
+     "max_seconds": 5400},
+    {"name": "Netflix", "id": "UCWOA1ZGywLbqmigxE4Qlvuw", "lang": "en", "max_per_batch": 2},
+    {"name": "Sony Pictures Entertainment", "id": "UCz97F7dMxBNOfGYu3rx8aCw", "lang": "en", "max_per_batch": 2},
+    {"name": "Universal Pictures", "id": "UCq0OueAsdxH6b8nyAspwViw", "lang": "en", "max_per_batch": 2},
+    {"name": "Paramount Pictures", "id": "UCF9imwPMSGz4Vq1NiTWCC7g", "lang": "en", "max_per_batch": 2},
+    {"name": "20th Century Studios", "id": "UC2-BeLxzUBSs0uSrmzWhJuQ", "lang": "en", "max_per_batch": 1},
+    {"name": "Prime Video", "id": "UCQJWtTnAHhEG5w4uN0udnUQ", "lang": "en", "max_per_batch": 2},
+    {"name": "HBO", "id": "UCVTQuK2CaWaTgSsoNkn5AiQ", "lang": "en", "max_per_batch": 1},
+    {"name": "DC", "id": "UCiifkYAs_bq1pt_zbNAzYGg", "lang": "en", "max_per_batch": 1},
+    {"name": "Lionsgate Movies", "id": "UCJ6nMHaJPZvsJ-HmUmj1SeA", "lang": "en", "max_per_batch": 1},
+    {"name": "A24", "id": "UCuPivVjnfNo4mb3Oog_frZg", "lang": "en", "max_per_batch": 1}
+  ],
+  "skip_title_words": ["podcast", "buy it on digital", "buy on digital", "stream now", "behind the scenes", "featurette",
+                       "interview", "press", "premiere", "red carpet", "makeup", "hairstyling", "costume", "soundtrack",
+                       "lyric", "music video", "official audio", "fireplace", "asmr", "game update", "recap", "#shorts",
+                       "audition", "panel", "q&a", "live"],
+  "recent_per_channel": 30,
+  "min_seconds": 40,
+  "max_seconds": 900,
+  "batch_size": 14
+}

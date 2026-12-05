@@ -1,0 +1,83 @@
+# Make one Playright Vault movie/TV clip Short from the PRIVATE moment queue (sunnyzgohar/playright-clips):
+# oldest queued moment -> title -> blurred-fill render with dialogue subtitles -> quality check -> upload.
+# The queue is filled once a week on the owner's PC (local/fetch_clips.py): YouTube refuses downloads from GitHub's
+# machines, and this project does not work around that.
+# This repo is PUBLIC: the studios' footage never lands here - only in the private queue repo, read via deploy key.
+#
+# SCHEDULE IS OFF until the owner approves a test Short. Then add:
+#   schedule:
+#     - cron: "0 10 * * *"   # -> public ~15:30 UTC (8:30 pm PKT, 10:30 am US Eastern)
+#     - cron: "0 18 * * *"   # -> public ~23:30 UTC (4:30 am PKT, 6:30 pm US Eastern)
+name: Make a movie clip Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      auto_publish:
+        description: "Schedule it public if the quality check passes (otherwise upload PRIVATE)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: movie-short
+  cancel-in-progress: false
+
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet pillow google-api-python-client google-auth
+      - name: Get the private moment queue
+        uses: actions/checkout@v4
+        with:
+          repository: sunnyzgohar/playright-clips
+          ssh-key: ${{ secrets.CLIPS_DEPLOY_KEY }}
+          path: clips
+      - name: Take the oldest queued moment
+        id: pick
+        run: |
+          item=$(ls -d clips/queue/*/ 2>/dev/null | sort | head -1)
+          if [ -z "$item" ]; then echo "The queue is empty - run local/fetch_clips.py on the PC."; exit 1; fi
+          mkdir -p work
+          cp "$item/moment.mp4" "$item/source.json" "$item/subs.json" work/
+          echo "item=$(basename "$item")" >> "$GITHUB_OUTPUT"
+          python -c "import json; s=json.load(open('work/source.json', encoding='utf-8')); print('moment:', s['title'], '|', s['channel'])"
+      - name: Write the title
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python -u scripts/clip_title.py
+      - name: Render (blurred fill, dialogue subtitles)
+        run: python -u scripts/clip_render.py
+      - name: Quality check (decides publish vs hold)
+        run: python -u scripts/clip_check.py
+      - name: Upload to Playright Vault
+        id: upload
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          AUTO_PUBLISH: ${{ (github.event_name == 'schedule' || github.event.inputs.auto_publish == 'true') && '1' || '' }}
+          PUBLISH_DELAY_HOURS: "2"
+          PUBLISH_SLOT_UTC: ${{ github.event.schedule == '0 10 * * *' && '15:30' || (github.event.schedule == '0 18 * * *' && '23:30' || '') }}
+        run: python -u scripts/clip_upload.py
+      - name: Mark the moment as made (keeps the record, drops the footage)
+        run: |
+          cd clips
+          git config user.name "playright-bot"
+          git config user.email "playright-bot@users.noreply.github.com"
+          item="${{ steps.pick.outputs.item }}"
+          mkdir -p "done/$item"
+          git mv "queue/$item/source.json" "done/$item/source.json"
+          cp ../work/uploaded.json "done/$item/uploaded.json" && git add "done/$item/uploaded.json"
+          git rm -r -q -f "queue/$item"
+          git commit -q -m "Made a Short from $item"
+          git pull -q --rebase && git push -q
