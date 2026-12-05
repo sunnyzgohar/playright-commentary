@@ -38,10 +38,10 @@ narrates with his own voice: a fan talking to a friend about the hottest thing r
 FACT SHEET (the ONLY facts you may state):
 {facts}
 {previous}
-Write a 35 to 50 second Short (90 to 125 spoken words) as {n} lines:
+Write a 40 to 50 second Short (70 to 95 spoken words - the owner speaks about 1.7 words a second) as {n} lines:
 1. HOOK (5-12 words): the most surprising, arguable or high-stakes angle from the RECENT HEADLINES if there are any.
    Never start with "In this video", "Did you know", "Hey guys", "Have you ever".
-2-{m}. COMMENTARY: what happened / why it matters / the twist, each line 10-22 words, then your hot take.
+2-{m}. COMMENTARY: what happened / why it matters / the twist, each line 8-16 words, then your hot take.
 {n}. QUESTION (8-14 words): one specific either/or question for the comments.
 
 Rules:
@@ -108,7 +108,8 @@ def main():
                       temperature=0.8)
         lines = [ln for ln in s.get("lines", []) if ln.get("text", "").strip()]
         w = words(lines)
-        if 75 <= w <= 140 and 5 <= len(lines) <= 9 and s.get("title"):
+        # first test (2026-12-06): 102 words came out as 59.3 s of voice -> 60.5 s video, over the 60 s gate
+        if 60 <= w <= 98 and 5 <= len(lines) <= 9 and s.get("title"):
             s["lines"] = lines
             break
         print(f"attempt {attempt + 1} rejected: {w} words in {len(lines)} lines", flush=True)
