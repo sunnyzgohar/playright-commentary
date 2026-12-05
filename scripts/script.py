@@ -124,7 +124,7 @@ def main():
         print("fact-check pass unusable; keeping the draft", flush=True)
         s["changed_by_factcheck"] = None
     shape(s["lines"])
-    s["title"] = plain(TAG.sub("", s["title"]))[:70]
+    s["title"] = re.sub(r"\s+([,.!?:])", r"\1", plain(TAG.sub("", s["title"])))[:70]
     s["screen_text"] = plain(TAG.sub("", s.get("screen_text") or topic["title"]))[:40]
     s["image_queries"] = [plain(q) for q in (s.get("image_queries") or [])][:4]
     s["words"] = words(s["lines"])

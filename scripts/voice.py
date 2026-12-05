@@ -43,13 +43,22 @@ def omnivoice_engine(refs, steps):
     model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cpu", dtype=torch.float32)
     prompts = {m: model.create_voice_clone_prompt(ref_audio=str(Path(refs) / f"{m}.wav"), ref_text=t)
                for m, t in MOOD_TEXT.items() if (Path(refs) / f"{m}.wav").exists()}
-    if "calm" not in prompts:
-        raise SystemExit("calm reference missing - add the VOICE_REF_B64 secret")
+    if not prompts:
+        raise SystemExit("no voice references at all - add the VOICE_*_B64 secrets")
+    # Playright has only some moods recorded so far; a missing mood borrows the closest one that exists.
+    nearest = {"calm": ["suspense", "sad", "curious"], "excited": ["intense", "curious"],
+               "curious": ["suspense", "calm"], "intense": ["excited", "suspense"],
+               "sad": ["calm", "suspense"], "suspense": ["calm", "sad"]}
+
+    def ref(mood):
+        for m in [mood] + nearest.get(mood, []) + list(prompts):
+            if m in prompts:
+                return prompts[m]
+
     print("moods available:", ", ".join(prompts), flush=True)
 
     def speak(text, mood):
-        return model.generate(text=text, voice_clone_prompt=prompts.get(mood, prompts["calm"]),
-                              num_step=steps)[0].astype(np.float32)
+        return model.generate(text=text, voice_clone_prompt=ref(mood), num_step=steps)[0].astype(np.float32)
     return speak
 
 

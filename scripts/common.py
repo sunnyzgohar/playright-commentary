@@ -90,7 +90,7 @@ def chat_json(prompt, temperature=0.4, max_tokens=3000):
 
 def load(path, default=None):
     p = Path(path)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
+    return json.loads(p.read_text(encoding="utf-8-sig")) if p.exists() else default
 
 
 def save(path, obj):
