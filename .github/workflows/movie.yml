@@ -4,13 +4,14 @@
 # machines, and this project does not work around that.
 # This repo is PUBLIC: the studios' footage never lands here - only in the private queue repo, read via deploy key.
 #
-# SCHEDULE IS OFF until the owner approves a test Short. Then add:
-#   schedule:
-#     - cron: "0 10 * * *"   # -> public ~15:30 UTC (8:30 pm PKT, 10:30 am US Eastern)
-#     - cron: "0 18 * * *"   # -> public ~23:30 UTC (4:30 am PKT, 6:30 pm US Eastern)
+# 2 a day, switched on 2026-12-07 after the owner approved the test Shorts. A Short goes public by itself only if
+# the quality check passes; otherwise it is uploaded PRIVATE for the owner.
 name: Make a movie clip Short
 
 on:
+  schedule:
+    - cron: "0 10 * * *"   # 3 pm PKT run  -> public ~15:30 UTC (8:30 pm PKT, 10:30 am US Eastern)
+    - cron: "0 18 * * *"   # 11 pm PKT run -> public ~23:30 UTC (4:30 am PKT, 6:30 pm US Eastern)
   workflow_dispatch:
     inputs:
       auto_publish:
