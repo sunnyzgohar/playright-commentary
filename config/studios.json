@@ -3,9 +3,10 @@
   "channels": [
     {"name": "Marvel Entertainment", "id": "UCvC4D8onUfXzvjTOM-dBfEA", "lang": "en", "max_per_batch": 3},
     {"name": "JioHotstar", "id": "UC0PTktRYpZXb6On0_zFKWIg", "lang": "hi", "max_per_batch": 3, "min_per_batch": 3,
-     "must_contain": ["bigg boss"],
+     "latest_first": true, "must_contain": ["bigg boss"],
      "max_seconds": 5400, "_note": "Bigg Boss uploads here are ~66 min full episodes: audio first, then only the chosen section is downloaded"},
-    {"name": "Colors TV", "id": "UC55IWqFLDH1Xp7iu1_xknRA", "lang": "hi", "max_per_batch": 2, "must_contain": ["bigg boss"],
+    {"name": "Colors TV", "id": "UC55IWqFLDH1Xp7iu1_xknRA", "lang": "hi", "max_per_batch": 2, "latest_first": true,
+     "must_contain": ["bigg boss"],
      "max_seconds": 5400},
     {"name": "Netflix", "id": "UCWOA1ZGywLbqmigxE4Qlvuw", "lang": "en", "max_per_batch": 2},
     {"name": "Sony Pictures Entertainment", "id": "UCz97F7dMxBNOfGYu3rx8aCw", "lang": "en", "max_per_batch": 2},

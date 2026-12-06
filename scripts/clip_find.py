@@ -39,7 +39,7 @@ def main():
             failures += 1
             continue
         kept = 0
-        for e in entries:
+        for pos, e in enumerate(entries):         # /videos lists newest first: pos 0 = latest upload
             title = e.get("title") or ""
             t = title.lower()
             dur = e.get("duration") or 0
@@ -53,7 +53,8 @@ def main():
                 continue
             cands.append({"id": e["id"], "title": title, "duration": dur, "views": e.get("view_count") or 0,
                           "channel": ch["name"], "channel_id": ch["id"], "lang": ch["lang"],
-                          "cap": ch["max_per_batch"], "floor": ch.get("min_per_batch", 0),
+                          "cap": ch["max_per_batch"], "floor": ch.get("min_per_batch", 0), "pos": pos,
+                          "latest_first": bool(ch.get("latest_first")),
                           "url": f"https://www.youtube.com/watch?v={e['id']}"})
             kept += 1
         print(f"  {ch['name']:28s} {kept} usable of {len(entries)} recent", flush=True)
@@ -62,9 +63,13 @@ def main():
     cands.sort(key=lambda c: -c["views"])
     per, picks = {}, []
     # reserved slots first (owner asked for Bigg Boss: its episodes have far fewer views than film trailers and
-    # would never win on views alone); within the channel the most-viewed of its recent uploads go first
+    # would never win on views alone). Owner 2026-12-06: Bigg Boss = the LATEST episodes, not the most-viewed
+    # older ones, so channels marked latest_first pick by upload order.
     for ch in cfg["channels"]:
-        for c in [c for c in cands if c["channel"] == ch["name"]][:ch.get("min_per_batch", 0)]:
+        mine = [c for c in cands if c["channel"] == ch["name"]]
+        if ch.get("latest_first"):
+            mine.sort(key=lambda c: c["pos"])
+        for c in mine[:ch.get("min_per_batch", 0)]:
             per[c["channel"]] = per.get(c["channel"], 0) + 1
             picks.append(c)
     for c in cands:
