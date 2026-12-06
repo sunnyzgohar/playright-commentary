@@ -18,6 +18,7 @@ import argparse
 import datetime
 import json
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -43,6 +44,28 @@ def push(clips):
         print(f"push attempt {attempt + 1} failed, retrying in 30 s", flush=True)
         time.sleep(30)
     raise SystemExit("could not push the queue after 5 attempts")
+
+
+def online(host="www.youtube.com"):
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_internet(limit_s=1800):
+    """The home connection drops for minutes at a time (2026-12-06: 3 KB/s, resets, DNS failures). Pause instead
+    of failing clip after clip; give up after limit_s."""
+    waited = 0
+    while not online():
+        if waited >= limit_s:
+            return False
+        if waited == 0:
+            print("offline - waiting for the internet to come back", flush=True)
+        time.sleep(30)
+        waited += 30
+    return True
 
 
 def wipe(path):
@@ -94,14 +117,23 @@ def run_batch():
         if rc:
             raise SystemExit("could not list the studio channels (offline?) - try again later")
         picks = json.loads((WORK / "picks.json").read_text(encoding="utf-8"))
-        made = failed = 0
+        made = failed = streak = 0
         for p in picks:
             if made >= need:
+                break
+            if streak >= 3:
+                # three in a row failing means the connection is bad, not the clips (the first batch skipped 17
+                # trailers in 11 minutes this way): stop and leave the rest for the next run
+                print("3 downloads in a row failed - the connection looks bad; stopping, try again later", flush=True)
+                break
+            if not wait_for_internet():
+                print("still offline after 30 min - stopping", flush=True)
                 break
             pf = tmp / "pick.json"
             pf.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
             if subprocess.run([sys.executable, "-u", str(ROOT / "scripts" / "clip_cut.py"), str(pf)]).returncode:
                 failed += 1
+                streak += 1
                 print(f"skipping {p['id']} ({p['title'][:50]}): download or cut failed", flush=True)
                 for f in WORK.glob("*"):                  # keep picks.json, drop this clip's files
                     if f.name != "picks.json":
@@ -116,6 +148,7 @@ def run_batch():
             sh(["git", "add", "-A", "queue", "used.json"], cwd=clips)
             sh(["git", "commit", "-q", "-m", f"Queue moment: {p['title'][:60]}"], cwd=clips)
             made += 1
+            streak = 0
             print(f"queued {item.name} ({made}/{need})", flush=True)
             for f in WORK.glob("*"):
                 if f.name != "picks.json":
