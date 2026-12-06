@@ -53,7 +53,24 @@ def wipe(path):
         shutil.rmtree(path, onexc=unlock) if sys.version_info >= (3, 12) else shutil.rmtree(path, onerror=unlock)
 
 
+def stay_awake(on):
+    """The first batch (2026-12-06) froze for 16 h because the PC went to sleep mid-download. While the batch runs,
+    ask Windows not to sleep; normal sleep settings apply again as soon as it ends."""
+    if sys.platform == "win32":
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
+
+
 def main():
+    stay_awake(True)
+    try:
+        run_batch()
+    finally:
+        stay_awake(False)
+
+
+def run_batch():
     ap = argparse.ArgumentParser()
     ap.add_argument("--top-up", type=int, default=14, help="queue until this many moments are waiting")
     a = ap.parse_args()
