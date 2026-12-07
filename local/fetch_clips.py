@@ -17,6 +17,7 @@ Needs: GROQ_API_KEY in the environment (Whisper subtitles + moment picking), pyt
 import argparse
 import datetime
 import json
+import os
 import shutil
 import socket
 import stat
@@ -36,14 +37,30 @@ def sh(cmd, cwd=None):
     subprocess.run(cmd, check=True, cwd=cwd)
 
 
+# Moments that were cut but could not be pushed (connection down at the end) wait here for the next run. On
+# 2026-12-06 a finished Bigg Boss moment was lost because the cleanup deleted the unpushed clone.
+PENDING = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "playright_pending_queue"
+
+
 def push(clips):
     for attempt in range(5):
         if subprocess.run(["git", "pull", "-q", "--rebase"], cwd=clips).returncode == 0 and \
                 subprocess.run(["git", "push", "-q"], cwd=clips).returncode == 0:
-            return
+            return True
         print(f"push attempt {attempt + 1} failed, retrying in 30 s", flush=True)
         time.sleep(30)
-    raise SystemExit("could not push the queue after 5 attempts")
+    return False
+
+
+def push_pending():
+    """Push moments a previous run could not. True = nothing left waiting."""
+    if not PENDING.exists():
+        return True
+    print("pushing moments left over from the last run", flush=True)
+    if wait_for_internet() and push(PENDING):
+        wipe(PENDING)
+        return True
+    return False
 
 
 def online(host="www.youtube.com"):
@@ -97,8 +114,11 @@ def run_batch():
     ap = argparse.ArgumentParser()
     ap.add_argument("--top-up", type=int, default=14, help="queue until this many moments are waiting")
     a = ap.parse_args()
+    if not push_pending():
+        raise SystemExit("still cannot push last run's moments (offline?) - they are kept; try again later")
     tmp = Path(tempfile.mkdtemp(prefix="playright_queue_"))
     clips = tmp / "clips"
+    pushed = True
     try:
         sh(["git", "clone", "-q", "--depth", "1", REPO, str(clips)])
         sh(["git", "config", "user.name", "Sunny Gohar"], cwd=clips)
@@ -153,14 +173,22 @@ def run_batch():
             for f in WORK.glob("*"):
                 if f.name != "picks.json":
                     f.unlink() if f.is_file() else wipe(f)
+            pushed = False
             if made % 4 == 0:
-                push(clips)                               # a dropped line can't lose hours of work
+                pushed = push(clips)                      # a dropped line can't lose hours of work
         print(f"queued {made}, skipped {failed}", flush=True)
-        push(clips)
+        if not pushed:
+            pushed = push(clips)
     finally:
         wipe(WORK)
+        if not pushed and clips.exists():
+            wipe(PENDING)
+            shutil.move(str(clips), str(PENDING))
+            print(f"could not push - {made} moment(s) kept in {PENDING}; the next run pushes them", flush=True)
         wipe(tmp)
-        print("cleaned up: no clips left on this PC", flush=True)
+        print("cleaned up" + ("" if pushed else " (except the unpushed moments)"), flush=True)
+    if not pushed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
