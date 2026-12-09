@@ -113,6 +113,8 @@ def main():
 def run_batch():
     ap = argparse.ArgumentParser()
     ap.add_argument("--top-up", type=int, default=14, help="queue until this many moments are waiting")
+    ap.add_argument("--front", action="store_true",
+                    help="post these before what is already waiting (hot topic that can't wait for the queue)")
     a = ap.parse_args()
     if not push_pending():
         raise SystemExit("still cannot push last run's moments (offline?) - they are kept; try again later")
@@ -159,7 +161,8 @@ def run_batch():
                     if f.name != "picks.json":
                         f.unlink() if f.is_file() else wipe(f)
                 continue
-            item = clips / "queue" / f"{datetime.datetime.now():%Y%m%d_%H%M%S}_{p['id']}"
+            # the GitHub job takes the alphabetically first folder: "0_" sorts before the dated names
+            item = clips / "queue" / f"{'0_' if a.front else ''}{datetime.datetime.now():%Y%m%d_%H%M%S}_{p['id']}"
             item.mkdir(parents=True)
             for name in ("moment.mp4", "subs.json", "source.json"):
                 shutil.copy2(WORK / name, item / name)

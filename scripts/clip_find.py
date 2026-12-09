@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -18,7 +19,10 @@ WORK = ROOT / "work"
 
 def listing(cid, n):
     for attempt in range(3):
+        # approximate_date adds an upload timestamp to each entry, so we can rank by views PER DAY (what is going
+        # viral right now) instead of lifetime views, which favours old uploads
         r = subprocess.run([sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--playlist-end", str(n),
+                            "--extractor-args", "youtubetab:approximate_date",
                             f"https://www.youtube.com/channel/{cid}/videos"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0 and r.stdout.strip():
@@ -52,7 +56,12 @@ def main():
                 continue
             if ch.get("must_contain") and not any(w in t for w in ch["must_contain"]):
                 continue
-            cands.append({"id": e["id"], "title": title, "duration": dur, "views": e.get("view_count") or 0,
+            views = e.get("view_count") or 0
+            age_days = max(0.5, (time.time() - e["timestamp"]) / 86400) if e.get("timestamp") else 30
+            focus = next((f for f in cfg.get("focus", []) if f["until"] >= time.strftime("%Y-%m-%d")
+                          and any(w in t for w in f["words"])), None)
+            cands.append({"id": e["id"], "title": title, "duration": dur, "views": views,
+                          "heat": round(views / age_days), "focus": focus["name"] if focus else None,
                           "channel": ch["name"], "channel_id": ch["id"], "lang": ch["lang"],
                           "cap": ch["max_per_batch"], "floor": ch.get("min_per_batch", 0), "pos": pos,
                           "latest_first": bool(ch.get("latest_first")),
@@ -61,8 +70,14 @@ def main():
         print(f"  {ch['name']:28s} {kept} usable of {len(entries)} recent", flush=True)
     if failures == len(cfg["channels"]):
         raise SystemExit(2)
-    cands.sort(key=lambda c: -c["views"])
+    cands.sort(key=lambda c: -c["heat"])               # hottest first: views per day since upload
     per, picks = {}, []
+    # hot topics (config "focus", e.g. Avengers: Doomsday until its release): reserved slots, their own cap, so a
+    # viral film is not limited by its studio's normal per-batch cap
+    for f in cfg.get("focus", []):
+        for c in [c for c in cands if c["focus"] == f["name"] and c["heat"] >= f.get("min_heat", 0)][:f["max_per_batch"]]:
+            picks.append(c)
+            per[f["name"]] = per.get(f["name"], 0) + 1
     # reserved slots first (owner asked for Bigg Boss: its episodes have far fewer views than film trailers and
     # would never win on views alone). Owner 2026-12-06: Bigg Boss = the LATEST episodes, not the most-viewed
     # older ones, so channels marked latest_first pick by upload order.
@@ -71,13 +86,15 @@ def main():
         if ch.get("latest_first"):
             mine.sort(key=lambda c: c["pos"])
         for c in mine[:ch.get("min_per_batch", 0)]:
+            if c in picks:
+                continue
             per[c["channel"]] = per.get(c["channel"], 0) + 1
             picks.append(c)
     for c in cands:
         if c in picks:
             continue
-        if per.get(c["channel"], 0) >= c["cap"]:
-            continue
+        if c["focus"] or per.get(c["channel"], 0) >= c["cap"]:
+            continue                                     # focus titles were already taken up to their own cap
         per[c["channel"]] = per.get(c["channel"], 0) + 1
         picks.append(c)
         if len(picks) >= count:
@@ -86,7 +103,7 @@ def main():
     (WORK / "picks.json").write_text(json.dumps(picks, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"picked {len(picks)}:", flush=True)
     for p in picks:
-        print(f"  {p['views']:>11,}  {p['duration']:>4}s  {p['channel']:24s} {p['title'][:60]}", flush=True)
+        print(f"  {p['heat']:>11,}/day  {p['duration']:>4}s  {p['channel']:24s} {p['title'][:60]}", flush=True)
 
 
 if __name__ == "__main__":

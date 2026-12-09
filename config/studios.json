@@ -25,6 +25,10 @@
                        "interview", "press", "premiere", "red carpet", "makeup", "hairstyling", "costume", "soundtrack",
                        "lyric", "music video", "official audio", "fireplace", "asmr", "game update", "recap", "#shorts",
                        "audition", "panel", "q&a", "live"],
+  "focus": [
+    {"name": "Avengers: Doomsday", "words": ["avengers: doomsday"], "max_per_batch": 6, "min_heat": 200000, "until": "2027-01-10",
+     "_note": "2026-12-10: Marvel's Doomsday clips get 7-10M views in a day; in theaters 18 Dec. Official uploads only - never leaked footage (manual takedowns = strikes)."}
+  ],
   "recent_per_channel": 30,
   "min_seconds": 40,
   "max_seconds": 900,
