@@ -1,15 +1,17 @@
-"""Bigg Boss news Short, step 1: today's facts -> Hinglish cards -> photos.
+"""Bigg Boss news Short, step 1: today's top 3 stories -> Hinglish cards -> pictures.
 
-Owner decisions 2026-12-10: Star India blocks every Bigg Boss clip, so this format uses NO episode footage and NO
-broadcaster photos. Facts come from published sources only:
-  - Google News headlines about the show from the last ~36 hours (many outlets: Times of India, NDTV, India Today...)
-  - the official channel's latest video TITLES (text only, nothing downloaded)
-The AI picks the day's biggest story and writes 5-6 short Hinglish cards. Rumours are worded as rumours.
-Photos are Pexels stock of SCENES and OBJECTS (spotlight, trophy, suitcase, broken glass), never a stranger's face:
-a stock face next to "Kanika evicted" would wrongly look like Kanika.
+Owner decisions 2026-12-10 (Star India blocks every Bigg Boss CLIP, so: no moving footage, no episode audio):
+  - format: "Aaj ki 3 badi khabrein" - the day's top 3 stories, ~60-70 s, poll at the end, no on-screen credits
+  - facts only from published sources, numbered, every card cites its source; a fact-check pass drops the rest:
+      * the official Colors TV / JioHotstar Bigg Boss uploads: titles + their detailed episode descriptions
+      * Bing News (title + summary) and Google News headlines from the last ~36 hours
+  - pictures of the people/scenes involved:
+      * episode STILLS that the PC grabbed (local/bb_stills.py -> work/bb_stills/stills.json), when it was on
+      * always: the official uploads' full-HD THUMBNAILS (they show the contestants of that episode)
+      * last resort only: a Pexels scene photo
 
-    python scripts/bb_news.py            -> work/bb.json (+ work/bb_photos/*.jpg)
-Env: GROQ_API_KEY, PEXELS_KEY.
+    python scripts/bb_news.py   -> work/bb.json (+ work/bb_pics/*.jpg)
+Env: GROQ_API_KEY; YOUTUBE_TOKEN_JSON or YT_TOKEN_FILE (official uploads via the YouTube API); PEXELS_KEY optional.
 """
 import datetime
 import email.utils
@@ -17,16 +19,15 @@ import html
 import json
 import os
 import re
-import subprocess
-import sys
 import urllib.parse
 
-from common import ROOT, WORK, chat_json, http, load, save
+from common import ROOT, WORK, chat_json, http, load, save, search_phrases
 
 SHOW = "Bigg Boss 20"
 OFFICIAL = {"Colors TV": "UC55IWqFLDH1Xp7iu1_xknRA", "JioHotstar": "UC0PTktRYpZXb6On0_zFKWIg"}
 HISTORY = ROOT / "state" / "bb_done.json"          # stories already covered, so we don't repeat ourselves
-PHOTOS = WORK / "bb_photos"
+PICS = WORK / "bb_pics"
+STILLS = WORK / "bb_stills"
 
 
 def _rss(url, hours):
@@ -44,13 +45,12 @@ def _rss(url, hours):
         if (now - when).total_seconds() <= hours * 3600:
             # Google repeats the title as its description; keep only real summaries
             summary = desc if desc and desc[:40].lower() not in title.lower() else ""
-            out.append({"t": title + (" — " + summary[:300] if summary else ""), "h": round((now - when).total_seconds() / 3600)})
+            age = round((now - when).total_seconds() / 3600)
+            out.append(f"[news, {age}h ago] " + title + (" — " + summary[:300] if summary else ""))
     return out
 
 
 def headlines(hours=36):
-    """Bing News first (title + a 1-2 sentence summary = enough facts for a story), then Google News headlines
-    (more outlets). Duplicates by title are dropped."""
     q = urllib.parse.quote(f'"{SHOW}"')
     items = []
     for url in (f"https://www.bing.com/news/search?q={q}&format=rss&qft=interval%3d%227%22",
@@ -60,136 +60,194 @@ def headlines(hours=36):
         except Exception as e:                       # noqa: BLE001 - one feed down is fine
             print(f"  news feed unavailable: {str(e)[:80]}", flush=True)
     seen, out = set(), []
-    for it in items:
-        k = re.sub(r"[^a-z]", "", it["t"].lower())[:50]
+    for t in items:
+        k = re.sub(r"[^a-z]", "", t.lower())[:50]
         if k not in seen:
             seen.add(k)
-            out.append(it)
-    return out[:40]
+            out.append(t)
+    return out[:36]
 
 
-def official_titles(n=8):
-    """Latest official upload titles (promos say what happens tonight). yt-dlp on the PC; on GitHub, where YouTube
-    refuses yt-dlp, the YouTube Data API is used instead when a token is available."""
-    titles = []
+def youtube():
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    raw = os.environ.get("YOUTUBE_TOKEN_JSON", "").strip()
+    if not raw and os.environ.get("YT_TOKEN_FILE"):
+        raw = open(os.environ["YT_TOKEN_FILE"], encoding="utf-8-sig").read()
+    if not raw:
+        return None
+    info = json.loads(raw)
+    c = Credentials.from_authorized_user_info(info, info.get("scopes"))
+    if not c.valid:
+        c.refresh(Request())
+    return build("youtube", "v3", credentials=c, cache_discovery=False)
+
+
+def official_uploads(hours=60, n=6):
+    """The official channels' latest Bigg Boss uploads: title, the detailed description (a written summary of the
+    episode - the best fact source there is) and the full-HD thumbnail. Read through the YouTube API, nothing is
+    downloaded except the thumbnail image."""
+    yt = youtube()
+    if not yt:
+        print("  no YouTube token - official uploads skipped", flush=True)
+        return []
+    now = datetime.datetime.now(datetime.timezone.utc)
+    out = []
     for name, cid in OFFICIAL.items():
-        try:
-            r = subprocess.run([sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--playlist-end", str(n),
-                                f"https://www.youtube.com/channel/{cid}/videos"],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-            for e in json.loads(r.stdout).get("entries") or []:
-                if "bigg boss" in (e.get("title") or "").lower():
-                    titles.append(e["title"])
-        except Exception as e:                       # noqa: BLE001 - optional source
-            print(f"  official titles from {name}: unavailable ({str(e)[:80]})", flush=True)
-    return titles[:10]
+        r = yt.playlistItems().list(part="snippet", playlistId="UU" + cid[2:], maxResults=50).execute()
+        for it in r.get("items", []):
+            s = it["snippet"]
+            if "bigg boss" not in s["title"].lower():
+                continue
+            when = datetime.datetime.fromisoformat(s["publishedAt"].replace("Z", "+00:00"))
+            if (now - when).total_seconds() > hours * 3600:
+                continue
+            th = s.get("thumbnails", {})
+            # "fhd" is listed but often 404s; the image step tries these in order
+            best = [th[k]["url"] for k in ("maxres", "fhd", "standard", "high") if k in th]
+            desc = s["description"].split("---------")[0].strip()
+            out.append({"title": s["title"], "desc": desc[:700], "thumbs": best, "when": s["publishedAt"],
+                        "age": round((now - when).total_seconds() / 3600),
+                        "channel": name, "id": s["resourceId"]["videoId"]})
+    out.sort(key=lambda o: o["when"], reverse=True)
+    return out[:n]
 
 
 PROMPT = """You write a daily Bigg Boss 20 NEWS YouTube Short for Indian/Pakistani fans, in HINGLISH (Hindi in
-English letters, the way TellyChakkar / Bollywood pe Charcha write; simple, punchy, conversational). The Short is
-text cards over photos, no voice.
+English letters, the way TellyChakkar / Bollywood pe Charcha write; simple, punchy, conversational). Format: "Aaj
+ki 3 badi khabrein" - the day's TOP 3 stories, text cards over pictures of the people involved, no voice.
 
-TODAY'S SOURCES (headlines from news outlets, hours old in brackets):
-{heads}
+NUMBERED SOURCES (official episode summaries first, then news; use ONLY these facts):
+{sources}
 
-OFFICIAL CHANNEL VIDEO TITLES (latest first):
-{official}
+WHAT FANS SEARCH ON YOUTUBE (use the fitting phrases in the title):
+{search}
 
-ALREADY COVERED (do NOT pick these stories again):
+ALREADY COVERED ON EARLIER DAYS (do not repeat as a top story):
 {done}
 
-Pick the ONE biggest, most talked-about story about what is happening IN the show now: evictions, nominations,
-Ticket to Finale, the finale, fights, captaincy, twists, Weekend Ka Vaar. Prefer what several outlets report and the
-freshest. Interviews of already-evicted contestants or their families come last. Then return JSON:
+Pick the 3 biggest, most talked-about stories about what is happening IN the show now (evictions, nominations,
+Ticket to Finale, finale, fights, captaincy, twists, Salman/Weekend Ka Vaar). FRESHEST and biggest first: the
+newest episode's events beat older ones; spell names exactly as the sources do. Return JSON:
 {{
- "story": "one English line naming the story (for our records)",
- "hook": "2-5 word Hinglish shock line for the first 2 seconds, e.g. 'Gullu Ka Game Over?'",
- "cards": [   // 5 or 6 cards, in order, each ONE idea
-   {{"text": "max 12 words Hinglish", "names": ["contestant names mentioned, as fans call them, max 2"],
-     "src": [numbers of the source headlines this card states, e.g. 3, 7 - REQUIRED],
-     "mood": "shock|fight|sad|happy|twist", "photo": "Pexels search, a SCENE or OBJECT, no single person's face,
-     e.g. 'spotlight empty stage', 'packed suitcase door', 'broken glass', 'golden trophy', 'kitchen fire'"}}
+ "hook": "2-5 word Hinglish shock line for the first 2 seconds, about story 1, e.g. 'Gullu Ka Game Over?'",
+ "stories": [   // exactly 3
+   {{"headline": "story heading on its title card, max 6 words Hinglish",
+     "names": ["the 1-2 contestants at the centre, as fans call them"],
+     "cards": [  // story 1: 4 cards, stories 2 and 3: 3 cards each; each ONE idea, in order
+       {{"text": "max 14 words Hinglish", "names": ["names mentioned, max 2"], "src": [source numbers, REQUIRED],
+        "mood": "shock|fight|sad|happy|twist"}}]}}
  ],
- "poll": {{"question": "max 8 words Hinglish, asks the viewer's opinion", "a": "option 1, max 3 words",
-          "b": "option 2, max 3 words"}},
- "title": "YouTube title, max 70 chars, starts with 'Bigg Boss 20:', Hinglish, curiosity, ends with #shorts",
- "hashtags": ["#BiggBoss20", "3-5 more"],
- "sources": ["the outlet names you used, e.g. NDTV, India Today"]
+ "poll": {{"question": "max 8 words Hinglish, viewer's opinion on story 1", "a": "max 3 words", "b": "max 3 words"}},
+ "title": "max 80 chars, starts 'Bigg Boss 20', Hinglish, names the hottest person/event, ends with #shorts",
+ "hashtags": ["#BiggBoss20", "3-4 more"],
+ "search_tags": ["5-8 of the searched phrases above that match"],
+ "covered": ["one English line per story, for our records"]
 }}
-ALL cards tell the SAME single story (one event and its people), in order; the hook is Hinglish too.
-RULES: every card states ONLY what its cited headlines say - no extra details, no guessed reasons, no made-up fan
-reactions or vote counts. If the headlines don't give enough for 5 cards, use 4. Only facts in the sources. If only one outlet says it or it says 'reportedly', write it as a rumour
-('reports ke mutabik', 'khabar hai'). No insults, no claims about anyone's private life beyond the sources.
-Card 1 states the news plainly; the middle cards give the why/what happened; the last card teases what's next.
-HINGLISH must sound like a real Indian fan page, everyday words only, e.g. "Ghar mein hua bada dhamaka",
-"Gullu aur Nakul mein hui zabardast ladai", "Kya Kanika ho gayi beghar?", "Finale se pehle bada twist".
-Never invent odd phrases or word-for-word English translations."""
+RULES: every card states ONLY what its cited sources say - no guessed reasons, task names, fan reactions or votes
+that aren't written there. A claim only one outlet makes or marked 'reportedly' is worded as a rumour ('reports ke
+mutabik', 'khabar hai'). No insults, nothing about private lives beyond the sources.
+HINGLISH like a real fan page, everyday words: "Ghar mein hua bada dhamaka", "Gullu aur Nakul mein hui zabardast
+ladai", "Kya Kanika ho gayi beghar?", "Salman ne lagayi class". No odd phrases or word-for-word translations."""
 
-CHECK = """You are a strict fact-checker for a Bigg Boss news Short. Each card cites numbered headlines ("src").
-SOURCES (numbered news headlines):
-{heads}
+CHECK = """You are a strict fact-checker for a Bigg Boss news Short. Each card cites numbered sources ("src").
+SOURCES:
+{sources}
 
 DRAFT (JSON):
 {draft}
 
-Compare EVERY card ONLY with the headlines it cites, word by word: names, who did/said what to whom, which task,
-eliminations, dates. Anything not literally in those headlines (a guessed reason, task name, fan reaction, vote)
-must be removed or the card rewritten; if a card cannot be supported, DELETE it. Check the hook and title the same
-way; the hook must stay Hinglish. Soften 'reportedly'/single-outlet claims to 'reports ke mutabik'. Keep the same JSON shape and the same Hinglish
-style; keep 4-6 cards, each with its "src". Also fix unnatural Hinglish. Return the corrected JSON only, plus a field
-"fixes": ["short English note of each change"] (empty list if none)."""
+Compare EVERY card ONLY with the sources it cites: names, who did/said what to whom, which task, eliminations,
+dates. Anything not in those sources (a guessed reason, task name, fan reaction, vote) must be removed or the card
+rewritten; if a card cannot be supported, DELETE it. Check hook, headlines and title the same way (all stay
+Hinglish). Soften 'reportedly'/single-outlet claims to 'reports ke mutabik'. Fix unnatural Hinglish. Keep the same
+JSON shape. Return the corrected JSON only, plus "fixes": ["short English note per change"]."""
+
+
+def fetch(url, dest):
+    dest.write_bytes(http(url, raw=True))
+    return str(dest)
+
+
+def pictures(bb, uploads):
+    """Give every card a picture of the people involved: PC stills first (matched by the names on them), then
+    official thumbnails (matched by the names in their title/description), never the same picture twice in a row."""
+    PICS.mkdir(parents=True, exist_ok=True)
+    pool = []
+    for s in load(STILLS / "stills.json", []):                     # from the PC, when it was on
+        pool.append({"file": str(STILLS / s["file"]), "text": " ".join(s.get("names", []) + [s.get("about", "")])})
+    for i, u in enumerate(uploads):
+        for url in u.get("thumbs", []):
+            try:
+                pool.append({"file": fetch(url, PICS / f"thumb{i}.jpg"), "text": u["title"] + " " + u["desc"]})
+                break
+            except Exception as e:                                  # noqa: BLE001 - try the next size
+                print(f"  thumbnail {i} {url.rsplit('/', 1)[-1]} unavailable: {str(e)[:60]}", flush=True)
+    if not pool and os.environ.get("PEXELS_KEY"):                  # last resort: a neutral studio picture
+        res = http("https://api.pexels.com/v1/search?query=stage%20spotlight%20studio&per_page=5&orientation=landscape",
+                   {"Authorization": os.environ["PEXELS_KEY"].strip()})
+        pool = [{"file": fetch(p["src"]["large2x"], PICS / f"px{i}.jpg"), "text": ""}
+                for i, p in enumerate(res.get("photos", []))]
+    if not pool:
+        raise SystemExit("no pictures available")
+    uses, last, k = {}, None, 0
+    for st in bb["stories"]:
+        for c in st["cards"]:
+            names = [n.lower() for n in (c.get("names") or st.get("names") or [])]
+
+            def score(p):
+                t = p["text"].lower()
+                return (sum(n.split()[0] in t for n in names if n), -uses.get(p["file"], 0))
+            ranked = sorted((p for p in pool if p["file"] != last), key=score, reverse=True) or pool
+            p = ranked[0]
+            c["image"] = p["file"]
+            c["crop"] = uses.get(p["file"], 0) % 3                  # reused pictures get another crop/zoom
+            uses[p["file"]] = uses.get(p["file"], 0) + 1
+            last = p["file"]
+            k += 1
+    print(f"pictures: {len(pool)} in pool ({len(load(STILLS / 'stills.json', []))} PC stills) for {k} cards",
+          flush=True)
 
 
 def main():
     WORK.mkdir(exist_ok=True)
+    uploads = official_uploads()
     heads = headlines()
-    if len(heads) < 3:
-        raise SystemExit(f"only {len(heads)} fresh headlines - no news Short today")
-    official = official_titles()
+    sources = [f"[OFFICIAL {u['channel']} upload, {u['age']}h ago] {u['title']} — {u['desc']}" for u in uploads] + heads
+    if len(sources) < 4:
+        raise SystemExit(f"only {len(sources)} sources - no news Short today")
+    search = list(dict.fromkeys(search_phrases(SHOW, "hi") + search_phrases(SHOW + " news")))[:14]
     done = load(HISTORY, [])
-    print(f"{len(heads)} headlines, {len(official)} official titles, {len(done)} stories already covered", flush=True)
-    prompt = PROMPT.format(heads="\n".join(f"- {h['t']} ({h['h']}h)" for h in heads),
-                           official="\n".join(f"- {t}" for t in official) or "- (none)",
-                           done="\n".join(f"- {d['story']}" for d in done[-15:]) or "- (none)")
-    draft = chat_json(prompt, temperature=0.5, max_tokens=2500, effort="low")
-    # second pass: the 2026-12-10 preview swapped who said what ("Qazi won't clarify" - it was Uditi)
-    bb = chat_json(CHECK.format(heads="\n".join(f"- {h['t']}" for h in heads),
-                                draft=json.dumps(draft, ensure_ascii=False)), temperature=0.1, max_tokens=3000,
-                   effort="medium")
+    print(f"{len(uploads)} official uploads, {len(heads)} news items, search: {search[:6]}", flush=True)
+    numbered = "\n".join(f"{i}. {s}" for i, s in enumerate(sources, 1))
+    draft = chat_json(PROMPT.format(sources=numbered, search="\n".join(f"- {s}" for s in search) or "- (none)",
+                                    done="\n".join(f"- {d}" for d in done[-20:]) or "- (none)"),
+                      temperature=0.5, max_tokens=4000, effort="low")
+    bb = chat_json(CHECK.format(sources=numbered, draft=json.dumps(draft, ensure_ascii=False)), temperature=0.1,
+                   max_tokens=4500, effort="medium")
+    if isinstance(bb, list):                         # the checker sometimes wraps the object in a list
+        bb = next((x for x in bb if isinstance(x, dict) and "stories" in x), draft)
+    if "stories" not in bb:
+        bb = draft
     for f in bb.pop("fixes", []) or []:
         print("  fact-check fix:", f, flush=True)
-    ok = lambda c: c.get("src") and all(isinstance(n, int) and 1 <= n <= len(heads) for n in c["src"])
-    dropped = [c["text"] for c in bb.get("cards", []) if not ok(c)]
-    bb["cards"] = [c for c in bb.get("cards", []) if ok(c)]
-    for t in dropped:
-        print("  dropped (no valid source):", t, flush=True)
-    if len(bb["cards"]) < 3:
-        raise SystemExit("fewer than 3 sourced cards - no news Short today")
-    print("story:", bb["story"], "\nhook:", bb["hook"], flush=True)
-    for c in bb["cards"]:
-        print("  -", c["text"], "|", c.get("names"), "| src", c["src"], "|", c["photo"], flush=True)
-        for n in c["src"]:
-            print("        ", heads[n - 1]["t"][:110], flush=True)
-
-    key = os.environ.get("PEXELS_KEY", "").strip()
-    if not key:
-        raise SystemExit("PEXELS_KEY is not set")
-    PHOTOS.mkdir(exist_ok=True)
-    used = set()
-    for i, c in enumerate(bb["cards"]):
-        res = http("https://api.pexels.com/v1/search?" + urllib.parse.urlencode(
-            {"query": c["photo"], "per_page": 8, "orientation": "landscape"}), {"Authorization": key})
-        pick = next((p for p in res.get("photos", []) if p["id"] not in used), None)
-        if not pick:                                  # fall back to a generic glam-studio picture
-            res = http("https://api.pexels.com/v1/search?" + urllib.parse.urlencode(
-                {"query": "stage spotlight dark studio", "per_page": 15, "orientation": "landscape"}),
-                {"Authorization": key})
-            pick = next(p for p in res["photos"] if p["id"] not in used)
-        used.add(pick["id"])
-        f = PHOTOS / f"{i}.jpg"
-        f.write_bytes(http(pick["src"]["large2x"], raw=True))
-        c["image"] = str(f)
-        c["credit"] = pick["photographer"]
+    ok = lambda c: c.get("src") and all(isinstance(n, int) and 1 <= n <= len(sources) for n in c["src"])  # noqa
+    for st in bb.get("stories", []):
+        for c in [c for c in st.get("cards", []) if not ok(c)]:
+            print("  dropped (no valid source):", c.get("text"), flush=True)
+        st["cards"] = [c for c in st.get("cards", []) if ok(c)]
+    bb["stories"] = [st for st in bb.get("stories", []) if len(st["cards"]) >= 2][:3]
+    if len(bb["stories"]) < 2:
+        raise SystemExit("fewer than 2 sourced stories - no news Short today")
+    bb["search_tags"] = [s for s in bb.get("search_tags", []) if s in search]
+    print("hook:", bb["hook"], flush=True)
+    for st in bb["stories"]:
+        print(f"== {st['headline']}  {st.get('names')}", flush=True)
+        for c in st["cards"]:
+            print("  -", c["text"], "| src", c["src"], flush=True)
+    pictures(bb, uploads)
+    bb["official_ids"] = [u["id"] for u in uploads]
     save(WORK / "bb.json", bb)
     print("wrote work/bb.json", flush=True)
 
