@@ -53,7 +53,8 @@ def main():
                                   float(os.environ.get("PUBLISH_DELAY_HOURS", "2")))
         status["publishAt"] = publish_at
     body = {"snippet": {"title": title, "description": desc, "categoryId": ENTERTAINMENT, "defaultLanguage": "en",
-                        "tags": [x.lstrip("#") for x in tags][:12]},
+                        # real search phrases first (owner rule 2026-12-10: be found in search), then hashtags
+                        "tags": list(dict.fromkeys(t.get("search_tags", []) + [x.lstrip("#") for x in tags]))[:15]},
             "status": status}
     media = MediaFileUpload(str(WORK / "short.mp4"), mimetype="video/mp4", resumable=True, chunksize=8 * 1024 * 1024)
     req = yt.videos().insert(part="snippet,status", body=body, media_body=media)

@@ -42,10 +42,41 @@ def sh(cmd, cwd=None):
 PENDING = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "playright_pending_queue"
 
 
+def resync(clips):
+    """Another batch pushed in between and both changed used.json, so the rebase conflicts (2026-12-10: four
+    moments stuck). Instead of a git merge: keep our queue folders, take GitHub's state, put ours back on top and
+    merge the used lists."""
+    git = lambda *a: subprocess.run(["git", *a], cwd=clips, capture_output=True)  # noqa: E731
+    git("rebase", "--abort")
+    if git("fetch", "-q", "origin").returncode:
+        return False
+    keep = Path(tempfile.mkdtemp(prefix="playright_resync_"))
+    try:
+        mine = [d for d in (clips / "queue").glob("*") if d.is_dir()]
+        for d in mine:
+            shutil.copytree(d, keep / d.name)
+        used = json.loads((clips / "used.json").read_text(encoding="utf-8"))
+        git("reset", "-q", "--hard", "@{u}")
+        theirs_used = json.loads((clips / "used.json").read_text(encoding="utf-8")) \
+            if (clips / "used.json").exists() else []
+        done = {d.name for d in (clips / "done").glob("*")} if (clips / "done").exists() else set()
+        for d in keep.iterdir():
+            # already made into a Short meanwhile -> don't queue it again
+            if d.name not in done and not (clips / "queue" / d.name).exists():
+                shutil.copytree(d, clips / "queue" / d.name)
+        merged = theirs_used + [u for u in used if u not in theirs_used]
+        (clips / "used.json").write_text(json.dumps(merged, indent=1), encoding="utf-8")
+        git("add", "-A", "queue", "used.json")
+        git("commit", "-q", "-m", "Queue moments (re-applied after a parallel batch)")
+        return True
+    finally:
+        wipe(keep)
+
+
 def push(clips):
     for attempt in range(5):
-        if subprocess.run(["git", "pull", "-q", "--rebase"], cwd=clips).returncode == 0 and \
-                subprocess.run(["git", "push", "-q"], cwd=clips).returncode == 0:
+        pulled = subprocess.run(["git", "pull", "-q", "--rebase"], cwd=clips).returncode == 0 or resync(clips)
+        if pulled and subprocess.run(["git", "push", "-q"], cwd=clips).returncode == 0:
             return True
         print(f"push attempt {attempt + 1} failed, retrying in 30 s", flush=True)
         time.sleep(30)
@@ -102,12 +133,21 @@ def stay_awake(on):
         ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
 
 
+LOCK = PENDING.parent / "playright_batch.lock"
+
+
 def main():
+    # one batch at a time: on 2026-12-10 the scheduled batch and a manual one ran together, shared work/ and
+    # fought over the queue. A lock older than 12 h is from a crashed run and is ignored.
+    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 12 * 3600:
+        raise SystemExit(f"another batch is running (lock {LOCK}) - not starting a second one")
+    LOCK.write_text(str(os.getpid()))
     stay_awake(True)
     try:
         run_batch()
     finally:
         stay_awake(False)
+        LOCK.unlink(missing_ok=True)
 
 
 def run_batch():

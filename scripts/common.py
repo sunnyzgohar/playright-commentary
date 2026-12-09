@@ -109,6 +109,18 @@ def save(path, obj):
     p.write_text(json.dumps(obj, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
+def search_phrases(topic, lang="en", n=10):
+    """What people actually type into YouTube search for this topic (YouTube's autocomplete). Owner rule
+    2026-12-10: titles and tags must use real search demand, so we show up in search as well as the feed."""
+    try:
+        r = http("https://suggestqueries.google.com/complete/search?" + urllib.parse.urlencode(
+            {"client": "firefox", "ds": "yt", "hl": lang, "q": topic.lower()}), tries=2, timeout=20)
+        return [s for s in r[1] if s.strip().lower() != topic.strip().lower()][:n]
+    except Exception as e:                           # noqa: BLE001 - nice to have, never fatal
+        print(f"  search suggestions unavailable: {str(e)[:80]}", flush=True)
+        return []
+
+
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
 

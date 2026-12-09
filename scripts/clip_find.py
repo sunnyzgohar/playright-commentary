@@ -70,6 +70,11 @@ def main():
         print(f"  {ch['name']:28s} {kept} usable of {len(entries)} recent", flush=True)
     if failures == len(cfg["channels"]):
         raise SystemExit(2)
+    # owner rule 2026-12-10: only what people are watching right now - below the floor nothing is picked at all
+    floor = cfg.get("min_heat", 0)
+    cold = [c for c in cands if c["heat"] < floor]
+    cands = [c for c in cands if c["heat"] >= floor]
+    print(f"{len(cands)} candidates above {floor:,} views/day ({len(cold)} too cold)", flush=True)
     cands.sort(key=lambda c: -c["heat"])               # hottest first: views per day since upload
     per, picks = {}, []
     # hot topics (config "focus", e.g. Avengers: Doomsday until its release): reserved slots, their own cap, so a

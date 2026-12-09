@@ -29,6 +29,8 @@
     {"name": "Avengers: Doomsday", "words": ["avengers: doomsday"], "max_per_batch": 6, "min_heat": 200000, "until": "2027-01-10",
      "_note": "2026-12-10: Marvel's Doomsday clips get 7-10M views in a day; in theaters 18 Dec. Official uploads only - never leaked footage (manual takedowns = strikes)."}
   ],
+  "min_heat": 50000,
+  "_min_heat": "views per day since upload; owner rule 2026-12-10: post only what people are watching now",
   "recent_per_channel": 30,
   "min_seconds": 40,
   "max_seconds": 900,
