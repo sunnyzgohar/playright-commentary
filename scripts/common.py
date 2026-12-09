@@ -13,7 +13,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = ROOT / "work"
+# PLAYRIGHT_WORK lets two jobs run side by side (the clip batch wipes work/ when it ends)
+WORK = Path(os.environ.get("PLAYRIGHT_WORK") or ROOT / "work")
 STATE = ROOT / "state"
 CONFIG = ROOT / "config"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
