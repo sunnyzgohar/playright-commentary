@@ -112,7 +112,8 @@ def main():
 
 def run_batch():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--top-up", type=int, default=14, help="queue until this many moments are waiting")
+    ap.add_argument("--top-up", type=int, default=14, help="queue until this many moments are waiting "
+                    "(3 a day x the up-to-4.5 days between the Sunday and Wednesday batches)")
     ap.add_argument("--front", action="store_true",
                     help="post these before what is already waiting (hot topic that can't wait for the queue)")
     a = ap.parse_args()

@@ -10,6 +10,9 @@ name: Make a movie clip Short
 
 on:
   schedule:
+    # 3 a day since 2026-12-10 (owner: more viral film content, e.g. Avengers: Doomsday). Upload budget on the shared
+    # Cloud project (6/day): GTA 1 + movie 3 + Bigg Boss news 1 + 1 spare.
+    - cron: "0 2 * * *"    # 7 am PKT run  -> public ~07:30 UTC (12:30 pm PKT, 1 pm IST)
     - cron: "0 10 * * *"   # 3 pm PKT run  -> public ~15:30 UTC (8:30 pm PKT, 10:30 am US Eastern)
     - cron: "0 18 * * *"   # 11 pm PKT run -> public ~23:30 UTC (4:30 am PKT, 6:30 pm US Eastern)
   workflow_dispatch:
@@ -68,7 +71,7 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           AUTO_PUBLISH: ${{ (github.event_name == 'schedule' || github.event.inputs.auto_publish == 'true') && '1' || '' }}
           PUBLISH_DELAY_HOURS: "2"
-          PUBLISH_SLOT_UTC: ${{ github.event.schedule == '0 10 * * *' && '15:30' || (github.event.schedule == '0 18 * * *' && '23:30' || '') }}
+          PUBLISH_SLOT_UTC: ${{ github.event.schedule == '0 2 * * *' && '07:30' || (github.event.schedule == '0 10 * * *' && '15:30' || (github.event.schedule == '0 18 * * *' && '23:30' || '')) }}
         run: python -u scripts/clip_upload.py
       - name: Mark the moment as made (keeps the record, drops the footage)
         run: |
