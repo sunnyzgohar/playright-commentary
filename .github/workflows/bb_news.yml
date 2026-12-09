@@ -1,0 +1,102 @@
+# Make one Bigg Boss NEWS Short a day (owner decisions 2026-12-10): today's top 3 stories in Hinglish text cards,
+# read aloud by the owner's cloned voice in Hindi, over pictures of the people involved. NO moving episode footage
+# and no episode audio (Star India blocks every Bigg Boss clip). Pictures: the official uploads' thumbnails, plus
+# episode stills that the owner's PC grabbed into the private queue repo (bb/<date>/) when it was on.
+# Uploaded PRIVATE first; made public only if YouTube shows no block after processing.
+# This repo is PUBLIC: the pictures and the voice references never land here.
+name: Make a Bigg Boss news Short
+
+on:
+  # schedule OFF until the owner approves a voiced private test; then:
+  # schedule:
+  #   - cron: "0 5 * * *"    # 10 am PKT run -> public ~11 am PKT (GitHub often starts late)
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Make it public if no block is found (otherwise it stays PRIVATE for review)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write          # commits state/bb_done.json (which stories were covered)
+
+concurrency:
+  group: bb-news
+  cancel-in-progress: false
+
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet omnivoice soundfile numpy pillow google-api-python-client google-auth
+      - name: Get the PC's episode stills (private queue repo)
+        uses: actions/checkout@v4
+        with:
+          repository: sunnyzgohar/playright-clips
+          ssh-key: ${{ secrets.CLIPS_DEPLOY_KEY }}
+          path: clips
+      - name: Use stills from the last 2 days, if any
+        run: |
+          mkdir -p work/bb_stills
+          d=$(ls -d clips/bb/*/ 2>/dev/null | sort | tail -1)
+          if [ -n "$d" ] && [ "$(basename "$d")" -ge "$(date -u -d '2 days ago' +%Y%m%d)" ]; then
+            cp "$d"/* work/bb_stills/ && echo "stills from $(basename "$d"): $(ls work/bb_stills | wc -l) files"
+          else
+            echo "no fresh PC stills - official thumbnails only"
+          fi
+          rm -rf clips
+      - name: 1. Today's top 3 stories (sourced, fact-checked) + pictures
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          PEXELS_KEY: ${{ secrets.PEXELS_KEY }}
+        run: python -u scripts/bb_news.py
+      - name: Decode the owner's mood references (secrets, temp folder only)
+        env:
+          CALM: ${{ secrets.VOICE_REF_B64 }}
+          EXCITED: ${{ secrets.VOICE_EXCITED_B64 }}
+          CURIOUS: ${{ secrets.VOICE_CURIOUS_B64 }}
+          INTENSE: ${{ secrets.VOICE_INTENSE_B64 }}
+          SAD: ${{ secrets.VOICE_SAD_B64 }}
+          SUSPENSE: ${{ secrets.VOICE_SUSPENSE_B64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/refs"
+          for m in calm excited curious intense sad suspense; do
+            v=$(printenv "${m^^}" || true)
+            if [ -z "$v" ]; then echo "mood $m: missing, borrows the nearest"; continue; fi
+            printf '%s' "$v" | sed '1s/^\xEF\xBB\xBF//' | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/refs/$m.ogg"
+            ffmpeg -v error -y -i "$RUNNER_TEMP/refs/$m.ogg" -ac 1 -ar 24000 "$RUNNER_TEMP/refs/$m.wav"
+            rm "$RUNNER_TEMP/refs/$m.ogg"
+            echo "mood $m: ready"
+          done
+      - name: 2. Owner's voice reads it (Hindi)
+        run: python -u scripts/bb_voice.py --refs "$RUNNER_TEMP/refs"
+      - name: Remove the voice references
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/refs"
+      - name: 3. Render (60-70 s)
+        run: python -u scripts/bb_render.py
+      - name: 4. Upload PRIVATE, check for blocks, publish if clean
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          NO_PUBLISH: ${{ (github.event_name == 'schedule' || github.event.inputs.publish == 'true') && '' || '1' }}
+        run: python -u scripts/bb_upload.py
+      - name: Record the covered stories
+        if: always()
+        run: |
+          [ -f state/bb_done.json ] || exit 0
+          git config user.name "playright-bot"
+          git config user.email "playright-bot@users.noreply.github.com"
+          git add state/bb_done.json
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Bigg Boss news: covered stories"
+          git pull -q --rebase && git push -q

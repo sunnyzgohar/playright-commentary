@@ -153,21 +153,31 @@ def panel_image(big, t, dur, k):
 
 
 def timeline(bb):
-    """List of segments: hook, intro, then per story a title + its cards, then the poll. Card durations follow
-    the word count and are stretched so the whole Short is at least MIN_TOTAL seconds."""
+    """List of segments: hook, intro, then per story a title + its cards, then the poll. With the owner's voice
+    (work/bb_voice.json) each segment lasts as long as its spoken line; without it, durations follow the word count.
+    Card durations are then stretched so the whole Short is at least MIN_TOTAL seconds."""
+    voice = load(WORK / "bb_voice.json", {})
     segs = []
     first = bb["stories"][0]["cards"][0]
-    segs.append({"kind": "hook", "dur": HOOK_S, "image": first["image"], "crop": first.get("crop", 0)})
-    segs.append({"kind": "intro", "dur": INTRO_S, "image": first["image"], "crop": first.get("crop", 0)})
+    segs.append({"kind": "hook", "slot": "hook", "dur": HOOK_S, "image": first["image"], "crop": first.get("crop", 0)})
+    segs.append({"kind": "intro", "slot": "intro", "dur": INTRO_S, "image": first["image"],
+                 "crop": first.get("crop", 0)})
     for si, st in enumerate(bb["stories"]):
         c0 = st["cards"][0]
-        segs.append({"kind": "title", "dur": TITLE_S, "image": c0["image"], "crop": c0.get("crop", 0),
-                     "n": si + 1, "of": len(bb["stories"]), "story": st})
-        for c in st["cards"]:
-            segs.append({"kind": "card", "dur": min(5.5, max(3.4, 1.8 + 0.32 * len(c["text"].split()))),
+        segs.append({"kind": "title", "slot": f"title{si + 1}", "dur": TITLE_S, "image": c0["image"],
+                     "crop": c0.get("crop", 0), "n": si + 1, "of": len(bb["stories"]), "story": st})
+        for ci, c in enumerate(st["cards"]):
+            segs.append({"kind": "card", "slot": f"card{si + 1}_{ci + 1}",
+                         "dur": min(5.5, max(3.4, 1.8 + 0.32 * len(c["text"].split()))),
                          "image": c["image"], "crop": c.get("crop", 0), "card": c, "n": si + 1})
     last = bb["stories"][0]["cards"][-1]
-    segs.append({"kind": "poll", "dur": POLL_S, "image": last["image"], "crop": last.get("crop", 0)})
+    segs.append({"kind": "poll", "slot": "poll", "dur": POLL_S, "image": last["image"], "crop": last.get("crop", 0)})
+    for s in segs:
+        if s["slot"] in voice:                       # the line plus a breath; never shorter than the visuals need
+            s["dur"] = max(1.6 if s["kind"] in ("hook", "intro") else 2.4, voice[s["slot"]] + 0.45)
+            s["voice"] = WORK / "bb_voice" / f"{s['slot']}.wav"
+    if voice and "poll" in voice:
+        segs[-1]["dur"] = max(POLL_S, voice["poll"] + 1.5)
     total = sum(s["dur"] for s in segs)
     if total < MIN_TOTAL:
         cards = [s for s in segs if s["kind"] == "card"]
@@ -312,12 +322,22 @@ def main():
     # audio: music bed (looped) + hit on the hook + whoosh on every new picture
     music = ASSETS / "music" / "music-tension-22s.mp3"
     inputs = ["-stream_loop", "-1", "-i", str(music), "-i", str(ASSETS / "sfx" / "impact-soft-1.wav")]
-    mix = [f"[0:a]volume=0.55,atrim=0:{total:.2f}[m]", "[1:a]volume=0.9[h]"]
+    voiced = [s for s in segs if s.get("voice")]
+    music_vol = 0.16 if voiced else 0.55             # music sits under the owner's voice
+    mix = [f"[0:a]volume={music_vol},atrim=0:{total:.2f}[m]", "[1:a]volume=0.9[h]"]
     labels = ["[m]", "[h]"]
+    n_in = 2
     for i, st in enumerate(whooshes):
         inputs += ["-i", str(ASSETS / "sfx" / "send-whoosh-up.wav")]
-        mix.append(f"[{i + 2}:a]volume=0.55,adelay={int(st * 1000)}|{int(st * 1000)}[w{i}]")
+        mix.append(f"[{n_in}:a]volume={0.35 if voiced else 0.55},adelay={int(st * 1000)}|{int(st * 1000)}[w{i}]")
         labels.append(f"[w{i}]")
+        n_in += 1
+    for i, s in enumerate(voiced):
+        d = int((s["start"] + 0.15) * 1000)
+        inputs += ["-i", str(s["voice"])]
+        mix.append(f"[{n_in}:a]aresample=48000,volume=1.0,adelay={d}|{d}[v{i}]")
+        labels.append(f"[v{i}]")
+        n_in += 1
     graph = ";".join(mix) + ";" + "".join(labels) + \
         f"amix=inputs={len(labels)}:normalize=0,afade=t=out:st={total - 0.8:.2f}:d=0.8[a]"
     subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", graph, "-map", "[a]",

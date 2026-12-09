@@ -164,6 +164,30 @@ rewritten; if a card cannot be supported, DELETE it. Check hook, headlines and t
 Hinglish). Soften 'reportedly'/single-outlet claims to 'reports ke mutabik'. Fix unnatural Hinglish. Keep the same
 JSON shape. Return the corrected JSON only, plus "fixes": ["short English note per change"]."""
 
+SAY = """These are on-screen Hinglish lines of a Bigg Boss news Short. The owner's voice will READ them aloud with a
+Hindi text-to-speech model, which needs Devanagari. For each line, write what the narrator says: the same meaning in
+natural spoken Hindi/Hindustani, Devanagari script, conversational like a news-gossip host, no English letters
+(write English words like "task", "captain", "finale", "Ticket to Finale" in Devanagari as people say them:
+टास्क, कैप्टन, फिनाले, टिकट टू फिनाले). Keep names as people say them. Do not add facts.
+LINES (JSON list): {lines}
+Reply JSON: {{"say": ["one Devanagari line per input line, same order"]}}"""
+
+
+def add_speech(bb):
+    """Devanagari 'say' lines for the voice (the screen keeps Hinglish)."""
+    slots = [("hook", bb, "hook")]
+    for st in bb["stories"]:
+        slots.append(("headline", st, "headline"))
+        slots += [("card", c, "text") for c in st["cards"]]
+    slots.append(("poll", bb["poll"], "question"))
+    lines = [obj[key] for _, obj, key in slots]
+    out = chat_json(SAY.format(lines=json.dumps(lines, ensure_ascii=False)), temperature=0.2, max_tokens=3000,
+                    effort="low").get("say", [])
+    if len(out) != len(lines):
+        raise SystemExit(f"speech lines: got {len(out)} for {len(lines)}")
+    for (kind, obj, key), say in zip(slots, out):
+        obj["say_" + key] = say
+
 
 def fetch(url, dest):
     dest.write_bytes(http(url, raw=True))
@@ -246,6 +270,7 @@ def main():
         print(f"== {st['headline']}  {st.get('names')}", flush=True)
         for c in st["cards"]:
             print("  -", c["text"], "| src", c["src"], flush=True)
+    add_speech(bb)
     pictures(bb, uploads)
     bb["official_ids"] = [u["id"] for u in uploads]
     save(WORK / "bb.json", bb)
