@@ -3,9 +3,11 @@
   "channels": [
     {"name": "Marvel Entertainment", "id": "UCvC4D8onUfXzvjTOM-dBfEA", "lang": "en", "max_per_batch": 3},
     {"name": "JioHotstar", "id": "UC0PTktRYpZXb6On0_zFKWIg", "lang": "hi", "max_per_batch": 3, "min_per_batch": 3,
+     "disabled": "2026-12-10 owner: STOPPED. Star India Content ID blocks every Bigg Boss clip globally (all 3 posted Shorts blocked). Bigg Boss moves to a no-footage news format.",
      "latest_first": true, "must_contain": ["bigg boss"],
      "max_seconds": 5400, "_note": "Bigg Boss uploads here are ~66 min full episodes: audio first, then only the chosen section is downloaded"},
     {"name": "Colors TV", "id": "UC55IWqFLDH1Xp7iu1_xknRA", "lang": "hi", "max_per_batch": 2, "latest_first": true,
+     "disabled": "2026-12-10 owner: STOPPED, same owner (Star India / JioStar) and same block policy.",
      "must_contain": ["bigg boss"],
      "max_seconds": 5400},
     {"name": "Netflix", "id": "UCWOA1ZGywLbqmigxE4Qlvuw", "lang": "en", "max_per_batch": 2},

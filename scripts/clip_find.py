@@ -33,6 +33,7 @@ def main():
     cfg = json.loads((ROOT / "config" / "studios.json").read_text(encoding="utf-8"))
     skip = [w.lower() for w in cfg["skip_title_words"]]
     cands, failures = [], 0
+    cfg["channels"] = [ch for ch in cfg["channels"] if not ch.get("disabled")]   # e.g. owners whose policy is "block"
     for ch in cfg["channels"]:
         entries = listing(ch["id"], cfg["recent_per_channel"])
         if entries is None:
