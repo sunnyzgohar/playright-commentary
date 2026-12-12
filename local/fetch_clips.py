@@ -163,7 +163,16 @@ def run_batch():
     clips = tmp / "clips"
     pushed = True
     try:
-        sh(["git", "clone", "-q", "--depth", "1", REPO, str(clips)])
+        for attempt in range(3):                          # this line drops mid-clone sometimes (2026-12-12)
+            try:
+                sh(["git", "clone", "-q", "--depth", "1", REPO, str(clips)])
+                break
+            except subprocess.CalledProcessError:
+                wipe(clips)
+                if attempt == 2 or not wait_for_internet():
+                    raise
+                print(f"clone failed (try {attempt + 1}/3) - retrying", flush=True)
+                time.sleep(30)
         sh(["git", "config", "user.name", "Sunny Gohar"], cwd=clips)
         sh(["git", "config", "user.email", "sunnyzgohar@users.noreply.github.com"], cwd=clips)
         used_path = clips / "used.json"
