@@ -47,8 +47,10 @@ print("DONE")
 def speakable(t):
     """Spell out what a speech model would read letter by letter or skip."""
     t = t.replace("*", "").replace("&", " and ").replace("–", ", ").replace("—", ", ")
-    for a, b in ((r"\bDr\.", "Doctor"), (r"\bJr\.", "Junior"), (r"\bMr\.", "Mister"), (r"\bvs\.?", "versus"),
-                 (r"\bMCU\b", "M C U"), (r"\bUK\b", "U K"), (r"\bUS\b", "U S")):
+    for a, b in ((r"\bDr\.", "Doctor"), (r"\bJr\.", "Junior"), (r"\bMr\.", "Mister"), (r"\bMs\.", "Miz"),
+                 (r"\bvs\.?", "versus"), (r"\bMCU\b", "M C U"), (r"\bUK\b", "U K"), (r"\bUS\b", "U S"),
+                 (r"\b4DX\b", "four D X"), (r"\b3D\b", "three D"), (r"\bD-Box\b", "D Box"),
+                 (r"\bDOOM\b", "Doom")):
         t = re.sub(a, b, t)
     return re.sub(r"\s+", " ", t).strip()
 
@@ -110,6 +112,8 @@ def main():
     lines = []
     for ci, ch in enumerate(script["chapters"]):
         for li, ln in enumerate(ch["lines"]):
+            if ln.get("type") == "moment":            # real trailer audio plays there - nothing to voice
+                continue
             lines.append({"id": f"c{ci:02d}_l{li:02d}", "say": speakable(ln["say"])})
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

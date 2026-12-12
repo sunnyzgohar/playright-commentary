@@ -8,14 +8,14 @@ Writes WORK/render/final.mp4, chapters.txt (paste into the description) and capt
 The look (owner: official clips + commentary, 2026-12-12):
   - every voice line plays over official footage cut into 1-3.6 s shots (scene cuts detected once and cached;
     the first 2 s and last 7 s of each upload - logos, release-date cards - are never used)
-  - a line that QUOTES trailer dialogue is followed by that real moment, with its own sound at full volume
+  - script lines of type "moment" play a real trailer line ("clip": [video id, start, end]) with its own sound at
+    full volume - the owner's voice never reads characters' lines
   - each chapter opens with a title card (blurred frame, big title, whoosh); a small chapter label sits top-left
   - the trailer sound stays quietly under the voice; the whole mix is normalised to -14 LUFS (two passes)
   - a 12 s end slate leaves room for YouTube end-screen elements
 All segment lengths are whole frames, so picture and sound cannot drift apart over 10 minutes.
 """
 import argparse
-import difflib
 import json
 import re
 import shutil
@@ -74,16 +74,99 @@ class Footage:
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         cuts = sorted(float(t) for t in re.findall(r"pts_time:([0-9.]+)", r.stderr))
         dur = duration(path)
+        light = Footage._brightness(path)
         pts = [0.0] + cuts + [dur]
-        shots = []
+        shots, dark = [], 0
         for a, b in zip(pts, pts[1:]):
             a, b = max(a + 0.08, HEAD_SKIP), min(b - 0.08, dur - TAIL_SKIP)
             while b - a >= SHOT_MIN:
                 piece = min(b - a, SHOT_MAX if b - a - SHOT_MAX >= SHOT_MIN else b - a)
-                shots.append([round(a, 3), round(a + piece, 3)])
+                vals = [y for t, y in light if a <= t <= a + piece]
+                # trailers fade to black and use black title cards ("3 TEAMS"); limited-range black is Y=16
+                if vals and sorted(vals)[len(vals) // 4] >= 26:
+                    shots.append([round(a, 3), round(a + piece, 3)])
+                else:
+                    dark += 1
                 a += piece
+        shots, cards = Footage._drop_cards(path, shots)
+        print(f"  {path.stem}: {len(shots)} shots ({dark} dark, {cards} title/logo cards skipped)", flush=True)
         save(cache, shots)
         return shots
+
+    @staticmethod
+    def _drop_cards(path, shots, per=12):
+        """Marketing spots are full of text and logo cards ("3 TEAMS", the X-Men logo, release-date cards). In our
+        video they would look like a replayed ad, and simple brightness numbers can't tell them from moody scenes,
+        so Groq's vision model looks at numbered grids of shot frames and names the cards. Optional: without the
+        model every shot is kept."""
+        import base64
+        import os
+        from common import http
+        key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not key or not shots:
+            return shots, 0
+        try:
+            served = [m["id"] for m in http("https://api.groq.com/openai/v1/models",
+                                            {"Authorization": "Bearer " + key})["data"]]
+        except Exception:                             # noqa: BLE001
+            return shots, 0
+        model = next((m for m in ("qwen/qwen3.8-27b", "meta-models/muse-spark-open") if m in served), None) or \
+            next((m for m in sorted(served) if any(h in m.lower() for h in ("vision", "-vl-", "multimodal"))), None)
+        if not model:
+            print("  no vision model served - title/logo cards not filtered", flush=True)
+            return shots, 0
+        f = ImageFont.truetype(FONT, 44)
+        bad = set()
+        for g in range(0, len(shots), per):
+            group = shots[g:g + per]
+            grid = Image.new("RGB", (4 * 320, 3 * 180))
+            for i, (a, b) in enumerate(group):
+                tile = WORK / "_tile.jpg"
+                ff("-ss", f"{(a + b) / 2:.2f}", "-i", path, "-frames:v", "1", "-vf", "scale=320:180", tile)
+                im = Image.open(tile).convert("RGB")
+                d = ImageDraw.Draw(im)
+                d.rectangle([0, 0, 56, 50], fill=(255, 212, 0))
+                d.text((8, 0), str(i + 1), font=f, fill=(0, 0, 0))
+                grid.paste(im, ((i % 4) * 320, (i // 4) * 180))
+            grid.save(WORK / "_grid.jpg", quality=80)
+            b64 = base64.b64encode((WORK / "_grid.jpg").read_bytes()).decode()
+            prompt = ("This grid shows numbered frames from a movie trailer. Which numbers show a TITLE CARD, LOGO, "
+                      "TEXT ON A PLAIN OR DARK BACKGROUND (like '3 TEAMS', 'IN THEATERS', a studio or team logo, a "
+                      "rating card) instead of a live-action scene with people, places or action? Dark scenes with "
+                      "people are NOT cards. Return JSON {\"cards\": [numbers]} (empty list if none).")
+            try:
+                r = http("https://api.groq.com/openai/v1/chat/completions", {"Authorization": "Bearer " + key},
+                         {"model": model, "temperature": 0, "response_format": {"type": "json_object"},
+                          "messages": [{"role": "user", "content": [
+                              {"type": "text", "text": prompt},
+                              {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]},
+                         timeout=90)
+                txt = r["choices"][0]["message"]["content"]
+                nums = json.loads(txt[txt.index("{"):txt.rindex("}") + 1]).get("cards") or []
+                bad |= {g + int(n) - 1 for n in nums if str(n).isdigit() and 1 <= int(n) <= len(group)}
+            except Exception as e:                    # noqa: BLE001 - the filter is optional
+                print(f"  vision check failed for a grid: {str(e)[:80]}", flush=True)
+        for p in (WORK / "_tile.jpg", WORK / "_grid.jpg"):
+            p.unlink(missing_ok=True)
+        return [s for k, s in enumerate(shots) if k not in bad], len(bad)
+
+    @staticmethod
+    def _brightness(path):
+        """[(time, mean luma)] per frame, measured inside the picture (letterbox bars cropped off)."""
+        r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-vf",
+                            "crop=iw:ih*0.72:0:ih*0.14,scale=96:-2,signalstats,"
+                            "metadata=print:key=lavfi.signalstats.YAVG", "-an", "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        out, t = [], None
+        for line in r.stderr.splitlines():
+            m = re.search(r"pts_time:([0-9.]+)", line)
+            if m:
+                t = float(m.group(1))
+                continue
+            m = re.search(r"YAVG=([0-9.]+)", line)
+            if m and t is not None:
+                out.append((t, float(m.group(1))))
+        return out
 
     def take(self, fid, need):
         """Consecutive shots from one upload covering `need` seconds -> [(fid, start, seconds)]."""
@@ -155,28 +238,6 @@ def label_png(text, out):
     return out
 
 
-# ---------------------------------------------------------------- trailer moments quoted by the script
-def norm(t):
-    return re.sub(r"[^a-z0-9 ]+", "", t.lower()).strip()
-
-
-def find_moment(say, transcripts, have):
-    for q in re.findall(r"[\"“]([^\"”]{6,})[\"”]", say):
-        best = (0, None)
-        for fid, tr in transcripts.items():
-            if fid not in have:
-                continue
-            for s in tr["segments"]:
-                a, b = norm(q), norm(s["text"])
-                score = 1.0 if a and (a in b or b in a and len(b) > 8) else difflib.SequenceMatcher(None, a, b).ratio()
-                if score > best[0]:
-                    best = (score, (fid, s["start"], s["end"]))
-        if best[0] >= 0.72:
-            fid, a, b = best[1]
-            return fid, max(0.0, a - 0.15), min(b + 0.35, a + 6.0)
-    return None
-
-
 # ---------------------------------------------------------------- audio helpers
 def read_audio(path, start=None, seconds=None):
     args = ["ffmpeg", "-v", "error"]
@@ -245,7 +306,7 @@ def main():
 
     # 1) timeline: whole frames everywhere
     segs, voices, cues, chapters, t = [], [], [], [], 0.0
-    rr, used_moments = 0, set()
+    rr = 0
     for ci, ch in enumerate(script["chapters"]):
         label = label_png(ch["title"], tmp / f"label_{ci}.png") if ch["title"] else None
         if ch["title"]:
@@ -261,6 +322,22 @@ def main():
         last_fid = None
         for li, ln in enumerate(ch["lines"]):
             lid = f"c{ci:02d}_l{li:02d}"
+            if ln.get("type") == "moment":             # a real trailer line, with its own sound - no voice
+                vid, m0, m1 = ln["clip"]
+                if vid not in foot.files:
+                    print(f"  skipped moment {lid} (footage {vid} not downloaded): {ln['say'][:50]}", flush=True)
+                    continue
+                nfm = frames(m1 - m0 + 0.25)
+                segs.append({"kind": "shot", "fid": vid, "start": m0, "nf": nfm, "t": t, "label": label,
+                             "audio": 1.0})
+                for s in transcripts.get(vid, {}).get("segments", []):
+                    inside = min(m1, s["end"]) - max(m0, s["start"])
+                    if inside > 0.6 * (s["end"] - s["start"]):    # mostly inside the moment, not a neighbour
+                        cues.append((t + max(0.0, s["start"] - m0), t + min(m1, s["end"]) - m0, s["text"]))
+                t += nfm / FPS
+                if a.preview and t >= a.preview:
+                    break
+                continue
             wav = voice_dir / f"{lid}.wav"
             if wav.exists():
                 ff("-i", wav, "-ac", 1, "-ar", SR, v48 / f"{lid}.wav")
@@ -291,17 +368,6 @@ def main():
             if placed < nf:                            # rounding leftovers go on the last shot
                 segs[-1]["nf"] += nf - placed
             t += nf / FPS
-            moment = find_moment(ln["say"], transcripts, foot.files)
-            if moment and moment in used_moments:
-                moment = None
-            if moment:                                 # the real line, with its own sound
-                used_moments.add(moment)
-                f_id, m0, m1 = moment
-                nfm = frames(m1 - m0)
-                segs.append({"kind": "shot", "fid": f_id, "start": m0, "nf": nfm, "t": t, "label": label,
-                             "audio": 1.0})
-                t += nfm / FPS
-                print(f"  trailer moment after {lid}: {f_id} {m0:.1f}-{m1:.1f}s", flush=True)
             if a.preview and t >= a.preview:
                 break
         if a.preview and t >= a.preview:
@@ -363,9 +429,23 @@ def main():
     # 4) chapters for the description, captions for YouTube
     lines = ["0:00 Intro"] + [f"{stamp(c[0])} {c[1]}" for c in chapters if c[0] >= 10]
     (out_dir / "chapters.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    srt = []
-    for k, (a0, a1, text) in enumerate(cues, 1):
-        srt += [str(k), f"{srt_time(a0)} --> {srt_time(a1)}", text, ""]
+    srt, k = [], 0
+    for a0, a1, text in sorted(cues):
+        # readable cues: at most ~84 characters (two caption rows), timed by their share of the line
+        chunks, cur = [], ""
+        for w in text.split():
+            if len(cur) + len(w) + 1 > 84 and cur:
+                chunks.append(cur)
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        chunks.append(cur)
+        total_chars, pos = sum(len(c) for c in chunks), a0
+        for c in chunks:
+            end = pos + (a1 - a0) * len(c) / max(1, total_chars)
+            k += 1
+            srt += [str(k), f"{srt_time(pos)} --> {srt_time(end)}", c, ""]
+            pos = end
     (out_dir / "captions.srt").write_text("\n".join(srt), encoding="utf-8")
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"DONE: {final} ({stamp(total)}); chapters.txt and captions.srt next to it", flush=True)

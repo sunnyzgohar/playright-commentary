@@ -42,10 +42,15 @@ def main():
     want = [s for s in pack["sources"] if s["kind"] == "official" and 0 < iso_seconds(s.get("duration")) <= 240
             and not any(w in s["title"].lower() for w in SKIP)]
     want.sort(key=lambda s: -s.get("views", 0))
+    first = [x for x in (sys.argv[1].split(",") if len(sys.argv) > 1 else []) if x]
+    want.sort(key=lambda s: 0 if s["id"] in first else 1)   # videos the script uses come first
     out_dir = WORK / "footage"
     out_dir.mkdir(parents=True, exist_ok=True)
     have = load(WORK / "footage.json", {})
+    excluded = {p.stem for p in (WORK / "footage_excluded").glob("*.mp4")}   # checked by eye: not about the film
     for s in want:
+        if s["id"] in excluded:
+            continue
         mp4 = out_dir / f"{s['id']}.mp4"
         if mp4.exists():
             have[s["id"]] = {"title": s["title"], "seconds": iso_seconds(s["duration"]), "file": mp4.name}
@@ -54,11 +59,17 @@ def main():
             print("still offline after 30 min - stopping; run again later (finished files are kept)", flush=True)
             break
         print(f"downloading {s['title'][:70]} ({iso_seconds(s['duration'])} s)", flush=True)
-        r = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "--no-playlist",
-                            "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]",
-                            "--merge-output-format", "mp4", "--retries", "20", "--fragment-retries", "20",
-                            "--socket-timeout", "30", "-o", str(out_dir / "%(id)s.%(ext)s"), s["url"]],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        try:
+            # 10 minutes per video at most: one YouTube server was unreachable from the home line for an hour
+            # (2026-12-12), and a stuck download must not hold up the rest
+            r = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "--no-playlist",
+                                "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]",
+                                "--merge-output-format", "mp4", "--retries", "5", "--fragment-retries", "10",
+                                "--socket-timeout", "30", "-o", str(out_dir / "%(id)s.%(ext)s"), s["url"]],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+        except subprocess.TimeoutExpired:
+            print("  gave up after 10 minutes - try again later", flush=True)
+            continue
         if r.returncode or not mp4.exists():
             print(f"  failed: {r.stderr.strip()[-160:]}", flush=True)
             continue

@@ -238,6 +238,12 @@ def write_review(script, by_n, path):
     for c in script["chapters"]:
         md += [f"### {c['title'] or ('Opening' if c['id'] == 'hook' else 'Closing')}", ""]
         for ln in c["lines"]:
+            if ln.get("type") == "moment":
+                vid, a0, a1 = ln["clip"]
+                md.append(f"- ▶ **TRAILER MOMENT** (plays with its own sound, {a1 - a0:.0f} s): *\"{ln['say']}\"* "
+                          f"[{', '.join(map(str, ln['src']))}]")
+                cited |= set(ln.get("src") or [])
+                continue
             tag = f" [{', '.join(map(str, ln['src']))}]" if ln.get("src") else (
                 " *(opinion)*" if ln.get("type") == "opinion" else "")
             show = f"  \n  <sub>on screen: {by_n[ln['show']]['title'][:70]}</sub>" if ln.get("show") else ""
