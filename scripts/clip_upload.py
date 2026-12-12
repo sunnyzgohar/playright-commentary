@@ -17,8 +17,47 @@ from google.oauth2.credentials import Credentials  # noqa: E402
 from googleapiclient.discovery import build  # noqa: E402
 from googleapiclient.http import MediaFileUpload  # noqa: E402
 import json  # noqa: E402
+import time  # noqa: E402
 
 ENTERTAINMENT = "24"
+
+
+def block_state(yt, vid):
+    """'blocked: ...', 'ok' (processed, plays everywhere) or 'processing'."""
+    items = yt.videos().list(part="status,contentDetails", id=vid).execute()["items"]
+    if not items:
+        return "blocked: video gone"
+    st, cd = items[0]["status"], items[0].get("contentDetails", {})
+    if st.get("uploadStatus") in ("rejected", "failed", "deleted"):
+        return f"blocked: {st.get('uploadStatus')} {st.get('rejectionReason') or st.get('failureReason') or ''}"
+    regions = (cd.get("regionRestriction") or {}).get("blocked") or []
+    if regions:
+        return f"blocked in {len(regions)} countries"
+    return "ok" if st.get("uploadStatus") == "processed" else "processing"
+
+
+def watch_for_block(yt, vid, minutes):
+    """Wait for processing, then watch `minutes` more: Content ID blocks (Star India blocked every Bigg Boss clip)
+    land within minutes. The publish time is always >= 1 h after upload, so this ends well before it.
+    Returns the block reason, or None. Claims that only take the ad money are fine (owner accepted them)."""
+    t0, done_at = time.time(), None
+    while time.time() - t0 < (minutes + 20) * 60:
+        try:
+            s = block_state(yt, vid)
+        except Exception as e:                       # a hiccup in the check must not lose the upload
+            print(f"  block check hiccup: {e}", flush=True)
+            s = "processing"
+        if s.startswith("blocked"):
+            return s
+        if s == "ok" and done_at is None:
+            done_at = time.time()
+            print("  processed; watching for copyright blocks", flush=True)
+        if done_at and time.time() - done_at >= minutes * 60:
+            print("  no block found", flush=True)
+            return None
+        time.sleep(60)
+    print("  still processing after the watch window - leaving the schedule as it is", flush=True)
+    return None
 
 
 def main():
@@ -62,7 +101,21 @@ def main():
     while resp is None:
         _, resp = req.next_chunk()
     vid = resp["id"]
-    save(WORK / "uploaded.json", {"video_id": vid, "title": title, "publish_at": publish_at})
+    blocked = None
+    if publish_at:
+        blocked = watch_for_block(yt, vid, float(os.environ.get("BLOCK_WATCH_MIN", "15")))
+        if blocked:
+            # owner 2026-12-12: a blocked clip must never go public - drop the schedule, keep it private
+            yt.videos().update(part="status", body={"id": vid, "status": {
+                "privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                "containsSyntheticMedia": False}}).execute()
+            print(f"BLOCKED by copyright ({blocked}) - schedule removed, kept PRIVATE: https://youtu.be/{vid}",
+                  flush=True)
+            publish_at = None
+    save(WORK / "uploaded.json", {"video_id": vid, "title": title, "publish_at": publish_at,
+                                  "blocked": blocked, "channel": src["channel"]})
+    if blocked:
+        return
     if publish_at:
         print(f"uploaded: {title} -> https://youtu.be/{vid} - goes PUBLIC at {publish_at} UTC", flush=True)
     elif auto:

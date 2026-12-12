@@ -31,13 +31,31 @@ def listing(cid, n):
     return None
 
 
+def film_key(title):
+    """'Spider-Man: Beyond the Spider-Verse - Official Trailer | Excl...' -> 'spider-man: beyond the spider-verse'."""
+    head = re.split(r"\s[|–—-]\s|\s[|]|[|]\s", title.lower(), maxsplit=1)[0]
+    head = re.sub(r"\b(official|final|new|teaser|trailer|hindi|tamil|telugu|kannada|malayalam|hd|4k)\b", " ", head)
+    return re.sub(r"[^a-z0-9:&]+", " ", head).strip()
+
+
+def video_stats(vid):
+    """(view_count, upload timestamp) of one video, or (None, None)."""
+    r = subprocess.run([sys.executable, "-m", "yt_dlp", "--skip-download", "--no-warnings",
+                        "--print", "%(view_count)s %(timestamp)s", f"https://www.youtube.com/watch?v={vid}"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    parts = (r.stdout.strip().splitlines() or [""])[-1].split()
+    num = [int(p) if p.isdigit() else None for p in parts[:2]] + [None, None]
+    return num[0], num[1]
+
+
 def main():
     used_path, count = Path(sys.argv[1]), int(sys.argv[2])
     used = set(json.loads(used_path.read_text(encoding="utf-8"))) if used_path.exists() else set()
     cfg = json.loads((ROOT / "config" / "studios.json").read_text(encoding="utf-8"))
     skip = [w.lower() for w in cfg["skip_title_words"]]
     cands, failures = [], 0
-    cfg["channels"] = [ch for ch in cfg["channels"] if not ch.get("disabled")]   # e.g. owners whose policy is "block"
+    # "disabled" = owners whose policy is "block"; entries without an id are notes
+    cfg["channels"] = [ch for ch in cfg["channels"] if ch.get("id") and not ch.get("disabled")]
     for ch in cfg["channels"]:
         entries = listing(ch["id"], cfg["recent_per_channel"])
         if entries is None:
@@ -56,7 +74,14 @@ def main():
                 continue
             if ch.get("must_contain") and not any(w in t for w in ch["must_contain"]):
                 continue
-            views = e.get("view_count") or 0
+            views = e.get("view_count")
+            if views is None and pos < 12:           # only recent uploads: keeps the batch fast
+                # the channel listing hides the count on some fresh uploads (seen 2026-12-12: Love & War, 46M
+                # views/day, read as 0 and dropped) - ask for that one video instead
+                views, ts = video_stats(e["id"])
+                if ts and not e.get("timestamp"):
+                    e["timestamp"] = ts
+            views = views or 0
             age_days = max(0.5, (time.time() - e["timestamp"]) / 86400) if e.get("timestamp") else 30
             focus = next((f for f in cfg.get("focus", []) if f["until"] >= time.strftime("%Y-%m-%d")
                           and any(w in t for w in f["words"])), None)
@@ -76,6 +101,16 @@ def main():
     cands = [c for c in cands if c["heat"] >= floor]
     print(f"{len(cands)} candidates above {floor:,} views/day ({len(cold)} too cold)", flush=True)
     cands.sort(key=lambda c: -c["heat"])               # hottest first: views per day since upload
+    # one clip per film per batch: the same trailer comes from several channels (Sony, Marvel, Sony India) and in
+    # several languages (Love & War Hindi + Telugu) - keep only the hottest copy
+    films, unique = set(), []
+    for c in cands:
+        key = film_key(c["title"])
+        if key in films and not c["focus"]:          # focus films (Doomsday): many different official clips wanted
+            continue
+        films.add(key)
+        unique.append(c)
+    cands = unique
     per, picks = {}, []
     # hot topics (config "focus", e.g. Avengers: Doomsday until its release): reserved slots, their own cap, so a
     # viral film is not limited by its studio's normal per-batch cap

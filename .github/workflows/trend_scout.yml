@@ -1,0 +1,46 @@
+# Weekly trend scout (owner rule 2026-12-12: research before posting - including which channels we clip from).
+# Reads YouTube's trending charts, adds newly trending OFFICIAL channels to config/studios.json and writes
+# state/scout_report.md. Runs Saturday so the PC's Sunday 11 am PKT clip batch already uses the new list
+# (local/run_weekly.cmd pulls before it starts).
+name: Trend scout
+
+on:
+  schedule:
+    - cron: "0 20 * * 6"   # Saturday 20:00 UTC = 1 am PKT Sunday
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report, do not change the studio list"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write          # commits config/studios.json and state/scout_report.md
+
+concurrency:
+  group: trend-scout
+  cancel-in-progress: false
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet google-api-python-client google-auth
+      - name: Read the trending charts and update the studio list
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python -u scripts/trend_scout.py ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }}
+      - name: Save the changes
+        run: |
+          git config user.name "playright-bot"
+          git config user.email "playright-bot@users.noreply.github.com"
+          git add config/studios.json state/scout_report.md 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Trend scout: $(date -u +%F)"
+          git pull -q --rebase && git push -q
