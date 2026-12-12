@@ -18,7 +18,7 @@ STEADY = ("A relaxed, friendly YouTuber telling a friend about a movie he loves:
           "natural and conversational, never dramatic.")
 
 GEN = r'''
-import json, os, time
+import json, os, shutil, time
 from indextts.infer_v2 import IndexTTS2
 
 STEADY = %r
@@ -36,7 +36,8 @@ for k, ln in enumerate(todo, 1):
     tmp = f"/content/_line.wav"
     tts.infer(spk_audio_prompt="/content/voice_sample_natural.wav", text=ln["say"], output_path=tmp,
               use_random=False, verbose=False, **kw)
-    os.replace(tmp, f"{out}/{ln['id']}.wav")          # only finished lines land in the output folder
+    # only finished lines land in the output folder; shutil.move, not os.replace: Drive is another file system
+    shutil.move(tmp, f"{out}/{ln['id']}.wav")
     el = time.time() - t0
     print(f"{k}/{len(todo)} {ln['id']}  ({el / 60:.1f} min so far, about {el / k * (len(todo) - k) / 60:.0f} min left)",
           flush=True)
