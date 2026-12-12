@@ -37,6 +37,14 @@ def sh(cmd, cwd=None):
     subprocess.run(cmd, check=True, cwd=cwd)
 
 
+def ls_dirs(clips, folder):
+    """Folder names under queue/ or done/ as GitHub has them. The clone is sparse (no queued videos are
+    downloaded: 2026-12-12 the full clone of ~11 moments failed 4 times on the home line), so ask git, not the disk."""
+    r = subprocess.run(["git", "ls-tree", "-d", "--name-only", "HEAD", f"{folder}/"], cwd=clips,
+                       capture_output=True, text=True)
+    return {Path(n).name for n in r.stdout.split()}
+
+
 # Moments that were cut but could not be pushed (connection down at the end) wait here for the next run. On
 # 2026-12-06 a finished Bigg Boss moment was lost because the cleanup deleted the unpushed clone.
 PENDING = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "playright_pending_queue"
@@ -59,7 +67,7 @@ def resync(clips):
         git("reset", "-q", "--hard", "@{u}")
         theirs_used = json.loads((clips / "used.json").read_text(encoding="utf-8")) \
             if (clips / "used.json").exists() else []
-        done = {d.name for d in (clips / "done").glob("*")} if (clips / "done").exists() else set()
+        done = ls_dirs(clips, "done")
         for d in keep.iterdir():
             # already made into a Short meanwhile -> don't queue it again
             if d.name not in done and not (clips / "queue" / d.name).exists():
@@ -165,7 +173,8 @@ def run_batch():
     try:
         for attempt in range(3):                          # this line drops mid-clone sometimes (2026-12-12)
             try:
-                sh(["git", "clone", "-q", "--depth", "1", REPO, str(clips)])
+                # sparse + no blobs: only used.json is downloaded, never the queued videos
+                sh(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", REPO, str(clips)])
                 break
             except subprocess.CalledProcessError:
                 wipe(clips)
@@ -177,7 +186,7 @@ def run_batch():
         sh(["git", "config", "user.email", "sunnyzgohar@users.noreply.github.com"], cwd=clips)
         used_path = clips / "used.json"
         used = json.loads(used_path.read_text(encoding="utf-8")) if used_path.exists() else []
-        waiting = len([d for d in (clips / "queue").glob("*") if d.is_dir()]) if (clips / "queue").exists() else 0
+        waiting = len(ls_dirs(clips, "queue"))
         need = max(0, a.top_up - waiting)
         print(f"{waiting} moment(s) waiting; queueing {need} more", flush=True)
         if not need:
@@ -213,6 +222,7 @@ def run_batch():
                 continue
             # the GitHub job takes the alphabetically first folder: "0_" sorts before the dated names
             item = clips / "queue" / f"{'0_' if a.front else ''}{datetime.datetime.now():%Y%m%d_%H%M%S}_{p['id']}"
+            sh(["git", "sparse-checkout", "add", f"queue/{item.name}"], cwd=clips)   # so git add sees it
             item.mkdir(parents=True)
             for name in ("moment.mp4", "subs.json", "source.json"):
                 shutil.copy2(WORK / name, item / name)
