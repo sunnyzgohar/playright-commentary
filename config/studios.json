@@ -37,7 +37,12 @@
     {"name": "PlayStation", "id": "UC-2Y8dQb0S6DtpxNgAKoJKA", "lang": "en", "max_per_batch": 2, "must_contain": ["trailer", "teaser", "reveal", "gameplay"]},
     {"name": "Xbox", "id": "UCjBp_7RuDBUYbd1LegWEJ8g", "lang": "en", "max_per_batch": 2, "must_contain": ["trailer", "teaser", "reveal", "gameplay"]},
     {"name": "Rockstar Games", "id": "UC6VcWc1rAoWdBCM0JxrRQ3A", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer"]},
-    {"name": "The Game Awards", "id": "UCqDS7KWjAPKv-7ZSlro9OiQ", "lang": "en", "max_per_batch": 2, "must_contain": ["trailer", "reveal", "teaser"]}
+    {"name": "The Game Awards", "id": "UCqDS7KWjAPKv-7ZSlro9OiQ", "lang": "en", "max_per_batch": 2, "must_contain": ["trailer", "reveal", "teaser"]},
+    {"name": "Zee 5", "id": "UCXOgAl4w-FQero1ERbGHpXQ", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-13 trend scout: streamer, Zee5 streams original Hindi content"},
+    {"name": "Netflix India", "id": "UCZSNzBgFub_WWil6TOTYwAg", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-13 trend scout: streamer, Netflix India official regional channel"},
+    {"name": "Star Wars", "id": "UCZGYJFUizSax-yElQaFDp5Q", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-13 trend scout: studio, Official Star Wars (Disney) channel"},
+    {"name": "Fortnite", "id": "UClG8odDC8TS6Zpqk9CGVQiQ", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser", "reveal", "gameplay"], "_added": "2026-12-13 trend scout: games, Fortnite official game publisher"},
+    {"name": "KINGDOM HEARTS", "id": "UCCyrXyelKeXFx5KDgldMmNw", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser", "reveal", "gameplay"], "_added": "2026-12-13 trend scout: games, KINGDOM HEARTS official Square Enix channel"}
   ],
   "skip_title_words": ["podcast", "buy it on digital", "buy on digital", "stream now", "behind the scenes", "featurette",
                        "interview", "press", "premiere", "red carpet", "makeup", "hairstyling", "costume", "soundtrack",
