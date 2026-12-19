@@ -42,7 +42,12 @@
     {"name": "Netflix India", "id": "UCZSNzBgFub_WWil6TOTYwAg", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-13 trend scout: streamer, Netflix India official regional channel"},
     {"name": "Star Wars", "id": "UCZGYJFUizSax-yElQaFDp5Q", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-13 trend scout: studio, Official Star Wars (Disney) channel"},
     {"name": "Fortnite", "id": "UClG8odDC8TS6Zpqk9CGVQiQ", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser", "reveal", "gameplay"], "_added": "2026-12-13 trend scout: games, Fortnite official game publisher"},
-    {"name": "KINGDOM HEARTS", "id": "UCCyrXyelKeXFx5KDgldMmNw", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser", "reveal", "gameplay"], "_added": "2026-12-13 trend scout: games, KINGDOM HEARTS official Square Enix channel"}
+    {"name": "KINGDOM HEARTS", "id": "UCCyrXyelKeXFx5KDgldMmNw", "lang": "en", "max_per_batch": 1, "must_contain": ["trailer", "teaser", "reveal", "gameplay"], "_added": "2026-12-13 trend scout: games, KINGDOM HEARTS official Square Enix channel"},
+    {"name": "Red Chillies Entertainment", "id": "UCjJKg01HAP01xCLVhDmnLhw", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-19 trend scout: studio, Red Chillies is the film's production studio"},
+    {"name": "Sony Music Malayalam", "id": "UCpJmCkjsJbqIBdvTRx2zt-w", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-19 trend scout: label, Sony Music Malayalam owns the soundtrack"},
+    {"name": "Think Music India", "id": "UCLbdVvreihwZRL6kwuEUYsA", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-19 trend scout: label, Think Music India holds music rights"},
+    {"name": "Crunchyroll", "id": "UC6pGDc4bFGD1_36IKv3FnYg", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-19 trend scout: streamer, Crunchyroll streams official anime content"},
+    {"name": "Saregama Tamil", "id": "UCzee67JnEcuvjErRyWP3GpQ", "lang": "hi", "max_per_batch": 1, "must_contain": ["trailer", "teaser"], "_added": "2026-12-19 trend scout: label, Saregama Tamil owns music rights"}
   ],
   "skip_title_words": ["podcast", "buy it on digital", "buy on digital", "stream now", "behind the scenes", "featurette",
                        "interview", "press", "premiere", "red carpet", "makeup", "hairstyling", "costume", "soundtrack",
