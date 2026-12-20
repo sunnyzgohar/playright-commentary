@@ -144,11 +144,21 @@ def stay_awake(on):
 LOCK = PENDING.parent / "playright_batch.lock"
 
 
+def pid_alive(pid):
+    """True if that process still runs a Python batch (Windows tasklist; PIDs get reused, so check the name)."""
+    if not pid.isdigit():
+        return False
+    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    return "python" in r.stdout.lower()
+
+
 def main():
     # one batch at a time: on 2026-12-10 the scheduled batch and a manual one ran together, shared work/ and
     # fought over the queue. A lock older than 12 h is from a crashed run and is ignored.
-    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 12 * 3600:
+    if LOCK.exists() and time.time() - LOCK.stat().st_mtime < 12 * 3600 and pid_alive(LOCK.read_text().strip()):
         raise SystemExit(f"another batch is running (lock {LOCK}) - not starting a second one")
+    # a lock whose process is gone was left by a batch that was killed (2026-12-20: window closed / PC asleep,
+    # and the lock then blocked every batch for 12 hours) - take it over
     LOCK.write_text(str(os.getpid()))
     stay_awake(True)
     try:
@@ -160,8 +170,8 @@ def main():
 
 def run_batch():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--top-up", type=int, default=18, help="queue until this many moments are waiting "
-                    "(4 a day x the up-to-4.5 days between the Sunday and Wednesday batches)")
+    ap.add_argument("--top-up", type=int, default=28, help="queue until this many moments are waiting "
+                    "(4 a day x 7 days, so a week with the PC off still posts)")
     ap.add_argument("--front", action="store_true",
                     help="post these before what is already waiting (hot topic that can't wait for the queue)")
     a = ap.parse_args()
