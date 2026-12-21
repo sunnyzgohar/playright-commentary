@@ -41,8 +41,22 @@ def proxy_args():
     """YouTube refuses downloads from cloud machines (GitHub, the VPS: 'not a bot'), so the GitHub refill goes
     through a residential proxy (owner's choice 2026-12-21, DataImpulse). Secret YTDLP_PROXY = http://user:pass@host:port.
     Paid per GB, so with a proxy only the audio and the chosen moment are downloaded, never whole trailers."""
+    global _STICKY
     p = os.environ.get("YTDLP_PROXY", "").strip()
-    return ["--proxy", p] if p else []
+    if not p:
+        return []
+    host, _, port = p.rpartition(":")
+    if port == "823":
+        # DataImpulse's rotating gateway changes address on every request, but YouTube's download links only work
+        # from the address that asked for them: pin one sticky address (ports 10000+) for this whole process
+        if _STICKY is None:
+            import random
+            _STICKY = random.randint(10000, 10999)
+        p = f"{host}:{_STICKY}"
+    return ["--proxy", p]
+
+
+_STICKY = None
 
 
 def download(src):
