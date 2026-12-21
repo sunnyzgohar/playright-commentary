@@ -13,6 +13,7 @@ Env: YTDLP_PROXY, GROQ_API_KEY.
 import argparse
 import datetime
 import json
+import os
 import random
 import shutil
 import subprocess
@@ -74,7 +75,14 @@ def main():
             time.sleep(pause)
         pf = WORK / "_pick.json"
         pf.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
-        r = subprocess.run([sys.executable, "-u", str(ROOT / "scripts" / "clip_cut.py"), str(pf)])
+        # one sticky home address per clip: DataImpulse's port 823 rotates on EVERY request, and YouTube's download
+        # links only work from the address that asked for them (2026-12-21 test: 3 of 3 moment downloads refused);
+        # ports 10000+ keep one address for a while
+        env = dict(os.environ)
+        base = env.get("YTDLP_PROXY", "")
+        if base.rsplit(":", 1)[-1].isdigit():
+            env["YTDLP_PROXY"] = f"{base.rsplit(':', 1)[0]}:{random.randint(10000, 10999)}"
+        r = subprocess.run([sys.executable, "-u", str(ROOT / "scripts" / "clip_cut.py"), str(pf)], env=env)
         if r.returncode:
             failed += 1
             streak += 1

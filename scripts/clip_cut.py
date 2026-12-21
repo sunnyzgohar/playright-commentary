@@ -28,7 +28,13 @@ FPS = 10
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+    if r.returncode:
+        # show the tool's own error (yt-dlp/ffmpeg) - without it a failure says nothing; never echo the proxy login
+        err = re.sub(r"https?://[^@\s/]+@", "http://***@", (r.stderr or "").strip())
+        print(f"  {Path(cmd[2] if cmd[:2] == [sys.executable, '-m'] else cmd[0]).name} failed: {err[-600:]}", flush=True)
+        raise subprocess.CalledProcessError(r.returncode, "command (see the error above)")
+    return r
 
 
 def proxy_args():
