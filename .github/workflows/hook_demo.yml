@@ -81,7 +81,7 @@ jobs:
           for d in demo/*/; do
             n=$(basename "$d"); rm -rf work; mkdir work
             cp "$d"/* work/ 2>/dev/null || true
-            python -u scripts/hook_mix.py && python -u scripts/clip_title.py && python -u scripts/clip_render.py \
+            python -u scripts/clip_title.py && python -u scripts/hook_mix.py && python -u scripts/clip_render.py \
               && cp work/short.mp4 "clips/samples/$(date -u +%Y%m%d)/$n.mp4" && cp work/hook.json "clips/samples/$(date -u +%Y%m%d)/$n.hook.json" \
               || echo "render failed for $n"
           done
