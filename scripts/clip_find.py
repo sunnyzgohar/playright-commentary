@@ -17,12 +17,19 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work"
 
 
+def proxy_args():
+    """Same residential proxy as clip_cut (the GitHub refill); empty on a home connection."""
+    import os
+    p = os.environ.get("YTDLP_PROXY", "").strip()
+    return ["--proxy", p] if p else []
+
+
 def listing(cid, n):
     for attempt in range(3):
         # approximate_date adds an upload timestamp to each entry, so we can rank by views PER DAY (what is going
         # viral right now) instead of lifetime views, which favours old uploads
         r = subprocess.run([sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--playlist-end", str(n),
-                            "--extractor-args", "youtubetab:approximate_date",
+                            "--extractor-args", "youtubetab:approximate_date", *proxy_args(),
                             f"https://www.youtube.com/channel/{cid}/videos"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0 and r.stdout.strip():
@@ -40,7 +47,7 @@ def film_key(title):
 
 def video_stats(vid):
     """(view_count, upload timestamp) of one video, or (None, None)."""
-    r = subprocess.run([sys.executable, "-m", "yt_dlp", "--skip-download", "--no-warnings",
+    r = subprocess.run([sys.executable, "-m", "yt_dlp", "--skip-download", "--no-warnings", *proxy_args(),
                         "--print", "%(view_count)s %(timestamp)s", f"https://www.youtube.com/watch?v={vid}"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     parts = (r.stdout.strip().splitlines() or [""])[-1].split()

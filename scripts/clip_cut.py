@@ -31,13 +31,21 @@ def run(cmd, **kw):
     return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
 
 
+def proxy_args():
+    """YouTube refuses downloads from cloud machines (GitHub, the VPS: 'not a bot'), so the GitHub refill goes
+    through a residential proxy (owner's choice 2026-12-21, DataImpulse). Secret YTDLP_PROXY = http://user:pass@host:port.
+    Paid per GB, so with a proxy only the audio and the chosen moment are downloaded, never whole trailers."""
+    p = os.environ.get("YTDLP_PROXY", "").strip()
+    return ["--proxy", p] if p else []
+
+
 def download(src):
     out = WORK / "source.mp4"
     for f in WORK.glob("source.*"):
         if f.suffix != ".json":
             f.unlink()
     cmd = [sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", "--remote-components", "ejs:github",
-           "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5",
+           "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", *proxy_args(),
            "-f", "bv*[height<=1080]+ba/b[height<=1080]", "--merge-output-format", "mp4", "--no-playlist",
            "-o", str(out), src["url"]]
     run(cmd, timeout=900)
@@ -221,7 +229,8 @@ LONG = 600     # longer than this (Bigg Boss full episodes): audio first, then o
 
 def ytdlp(args, timeout=1800):
     return run([sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", "--remote-components", "ejs:github",
-                "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", "--no-playlist", *args],
+                "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", "--no-playlist",
+                *proxy_args(), *args],
                timeout=timeout)
 
 
@@ -290,8 +299,9 @@ def llm_window(segs, title):
 def main():
     src = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     WORK.mkdir(exist_ok=True)
-    if src["duration"] > LONG:
+    if src["duration"] > LONG or proxy_args():
         # audio only (~15 MB instead of ~1.5 GB of video), subtitles, the AI picks the moment, then download just it
+        # (always so behind the paid proxy: a trailer's audio is ~2 MB and the moment ~10 MB)
         total = float(src["duration"])
         cache = WORK / f"speech_{src['id']}.json"     # a retry must not re-download and re-translate an hour
         if cache.exists():
