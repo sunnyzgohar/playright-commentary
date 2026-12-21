@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clip_cut import bars, proxy_args, run  # noqa: E402
+from clip_cut import bars, run, ytdlp  # noqa: E402
 from common import chat_json  # noqa: E402
 
 HOOK = """You write the opening hook of a YouTube Short for PLAYRIGHT VAULT, spoken by the channel owner in a brisk,
@@ -62,11 +62,9 @@ def main():
               flush=True)
         return
     raw = item / "_leadin_raw.mp4"
-    run([sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", "--remote-components", "ejs:github",
-         "--socket-timeout", "30", "--retries", "5", "--no-playlist", *proxy_args(),
-         "-f", "bv*[height<=1080]+ba/b[height<=1080]", "--merge-output-format", "mp4",
-         "--download-sections", f"*{a:.2f}-{start:.2f}", "--force-keyframes-at-cuts", "-o", str(raw), src["url"]],
-        timeout=600)
+    ytdlp(["-f", "bv*[height<=1080]+ba/b[height<=1080]", "--merge-output-format", "mp4",
+           "--download-sections", f"*{a:.2f}-{start:.2f}", "--force-keyframes-at-cuts", "-o", str(raw), src["url"]],
+          timeout=600)                                # retries from fresh addresses behind the proxy
     dur = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                      str(raw)]).stdout.strip() or 0)
     crop = bars(raw, 0, dur)

@@ -46,17 +46,46 @@ def proxy_args():
     if not p:
         return []
     host, _, port = p.rpartition(":")
+    # US home addresses only (owner's DataImpulse login + "__cr.us"): the mixed pool gave many addresses YouTube
+    # had already flagged (2026-12-21: 0 of 6 downloads); a US test landed on a Cox home line
+    country = os.environ.get("YTDLP_PROXY_COUNTRY", "us").strip()
+    if country and "__cr." not in host and "@" in host:
+        cred, _, gw = host.rpartition("@")
+        scheme, _, user_pass = cred.rpartition("//")
+        user, _, pw = user_pass.partition(":")
+        host = f"{scheme}//{user}__cr.{country}:{pw}@{gw}"
     if port == "823":
         # DataImpulse's rotating gateway changes address on every request, but YouTube's download links only work
-        # from the address that asked for them: pin one sticky address (ports 10000+) for this whole process
+        # from the address that asked for them: pin one sticky address (ports 10000+); new_address() picks another
         if _STICKY is None:
             import random
-            _STICKY = random.randint(10000, 10999)
-        p = f"{host}:{_STICKY}"
-    return ["--proxy", p]
+            _STICKY = random.randint(10000, 19999)
+        port = str(_STICKY)
+    return ["--proxy", f"{host}:{port}"]
 
 
 _STICKY = None
+
+
+def new_address():
+    """Next attempt from a different home address (the old one may be flagged by YouTube)."""
+    global _STICKY
+    _STICKY = None
+
+
+def ytdlp_retry(cmd, timeout):
+    """Run one yt-dlp command; behind the proxy, retry from up to 3 fresh addresses when YouTube refuses one
+    ('not a bot', 403). A refused attempt costs almost no data - it fails before the video arrives."""
+    tries = 4 if os.environ.get("YTDLP_PROXY") else 1
+    for attempt in range(tries):
+        try:
+            return run([*cmd[:cmd.index("--proxy")], *proxy_args(), *cmd[cmd.index("--proxy") + 2:]]
+                       if "--proxy" in cmd else cmd, timeout=timeout)
+        except subprocess.CalledProcessError:
+            if attempt == tries - 1:
+                raise
+            new_address()
+            print(f"  trying again from another address ({attempt + 2}/{tries})", flush=True)
 
 
 def download(src):
@@ -68,7 +97,7 @@ def download(src):
            "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", *proxy_args(),
            "-f", "bv*[height<=1080]+ba/b[height<=1080]", "--merge-output-format", "mp4", "--no-playlist",
            "-o", str(out), src["url"]]
-    run(cmd, timeout=900)
+    ytdlp_retry(cmd, timeout=900)
     return out
 
 
@@ -248,10 +277,9 @@ LONG = 600     # longer than this (Bigg Boss full episodes): audio first, then o
 
 
 def ytdlp(args, timeout=1800):
-    return run([sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", "--remote-components", "ejs:github",
-                "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", "--no-playlist",
-                *proxy_args(), *args],
-               timeout=timeout)
+    return ytdlp_retry([sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", "--remote-components", "ejs:github",
+                        "--socket-timeout", "30", "--retries", "5", "--fragment-retries", "5", "--no-playlist",
+                        *proxy_args(), *args], timeout=timeout)
 
 
 PICK = """Below is the English subtitle track (translated if needed) of an official upload titled:

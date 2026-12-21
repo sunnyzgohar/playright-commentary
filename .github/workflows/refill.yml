@@ -41,7 +41,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          pip install --quiet -U "yt-dlp[default]"
+          pip install --quiet -U "yt-dlp[default]" pillow
           yt-dlp --version
       - name: Get the private moment queue
         uses: actions/checkout@v4
