@@ -24,11 +24,20 @@ friendly YouTuber voice, BEFORE an official clip plays.
 Clip: {title!r} from {channel}.
 What is said in the clip: {said}
 
-Write ONE line of 6 to 13 words that makes people stay to watch the clip: curiosity, a reaction, or why this scene
-matters. Talk like a person ("Okay, this scene...", "Wait for it...", "Nobody's talking about this..."), not like a
-narrator. Name the film or show. Only claim what the title and the lines above support - no invented plot facts, no
-spoilers beyond the clip. No hashtags, no emojis, no quotes.
+Write ONE line of 6 to 13 words that makes people stay to watch the clip. Style for THIS one: {style}
+Talk like a person, not a narrator. Name the film or show. Never start with "Okay" or "So". Only claim what the title
+and the lines above support - no invented plot facts, no spoilers beyond the clip. No hashtags, no emojis, no quotes.
 Return JSON: {{"line": "..."}}"""
+
+# owner 2026-12-21: every hook opening "Okay, this..." gets stale - each clip gets a different kind of opener
+STYLES = [
+    "a direct question to the viewer (e.g. 'Would you trust this guy after that?')",
+    "an instant reaction (e.g. 'I did not see that line coming in ...')",
+    "a tease to wait (e.g. 'Watch his face when ... in the new ... trailer')",
+    "a bold opinion (e.g. 'This might be the best scene in ...')",
+    "a quick setup (e.g. 'The new ... trailer just dropped, and this moment...')",
+    "a challenge (e.g. 'Tell me this scene from ... isn't wild')",
+]
 
 LEAD = 6.0
 
@@ -38,8 +47,9 @@ def main():
     src = json.loads((item / "source.json").read_text(encoding="utf-8"))
     subs = json.loads((item / "subs.json").read_text(encoding="utf-8")) if (item / "subs.json").exists() else []
     said = " / ".join(s["text"] for s in subs)[:600] or "(no dialogue - music and action)"
-    line = (chat_json(HOOK.format(title=src["title"], channel=src["channel"], said=said), temperature=0.7,
-                      max_tokens=1500, effort="low").get("line") or "").strip().strip('"')
+    import random
+    line = (chat_json(HOOK.format(title=src["title"], channel=src["channel"], said=said, style=random.choice(STYLES)),
+                      temperature=0.8, max_tokens=1500, effort="low").get("line") or "").strip().strip('"')
     if not 4 <= len(line.split()) <= 16:
         raise SystemExit(f"hook line unusable: {line!r}")
     (item / "hook.json").write_text(json.dumps({"line": line}, ensure_ascii=False), encoding="utf-8")
@@ -64,7 +74,57 @@ def main():
          f"{crop}scale=1080:-2:flags=lanczos,fps=30,format=yuv420p,setsar=1", "-c:v", "libx264", "-preset", "medium",
          "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", str(item / "leadin.mp4")])
     raw.unlink(missing_ok=True)
+    if is_card(item / "leadin.mp4", dur):
+        # sample 2 (2026-12-21) showed a Zee5 logo under the hook: a held first frame of the moment looks better
+        (item / "leadin.mp4").unlink()
+        print("  lead-in is a logo/text card - the hook will play over the moment's first frame instead", flush=True)
+        return
     print(f"  lead-in: {dur:.1f} s before the moment", flush=True)
+
+
+def is_card(video, dur):
+    """Groq vision on two frames from the part the hook uses (the last ~5 s): logo, title card or text on a plain
+    background? Optional: if the check can't run, the lead-in is kept."""
+    import base64
+    import os
+    from PIL import Image
+    from common import http
+    key = os.environ.get("GROQ_API_KEY", "").strip()
+    try:
+        served = [m["id"] for m in http("https://api.groq.com/openai/v1/models",
+                                        {"Authorization": "Bearer " + key})["data"]]
+        model = next((m for m in ("qwen/qwen3.8-27b", "meta-models/muse-spark-open") if m in served), None) or \
+            next((m for m in sorted(served) if any(h in m.lower() for h in ("vision", "-vl-", "multimodal"))), None)
+        if not model:
+            return False
+        tiles = []
+        for k, t in enumerate((max(0.2, dur - 4.0), max(0.2, dur - 1.5))):
+            p = video.parent / f"_card{k}.jpg"
+            run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-vf",
+                 "scale=480:-2", str(p)])
+            tiles.append(Image.open(p).convert("RGB"))
+            p.unlink()
+        grid = Image.new("RGB", (sum(i.width for i in tiles), max(i.height for i in tiles)))
+        x = 0
+        for i in tiles:
+            grid.paste(i, (x, 0))
+            x += i.width
+        g = video.parent / "_cards.jpg"
+        grid.save(g, quality=80)
+        b64 = base64.b64encode(g.read_bytes()).decode()
+        g.unlink()
+        r = http("https://api.groq.com/openai/v1/chat/completions", {"Authorization": "Bearer " + key},
+                 {"model": model, "temperature": 0, "response_format": {"type": "json_object"},
+                  "messages": [{"role": "user", "content": [
+                      {"type": "text", "text": "Two frames from a trailer. Is EITHER a logo, studio or streaming "
+                                               "card, title card, rating card or text on a plain/dark background "
+                                               "(not a live-action scene)? Return JSON {\"card\": true/false}."},
+                      {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]}]}, timeout=90)
+        txt = r["choices"][0]["message"]["content"]
+        return bool(json.loads(txt[txt.index("{"):txt.rindex("}") + 1]).get("card"))
+    except Exception as e:                            # noqa: BLE001 - the check is optional
+        print(f"  card check skipped: {str(e)[:80]}", flush=True)
+        return False
 
 
 if __name__ == "__main__":

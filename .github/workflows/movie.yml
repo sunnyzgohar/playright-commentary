@@ -55,15 +55,18 @@ jobs:
         id: pick
         run: |
           item=$(ls -d clips/queue/*/ 2>/dev/null | sort | head -1)
-          if [ -z "$item" ]; then echo "The queue is empty - run local/fetch_clips.py on the PC."; exit 1; fi
+          if [ -z "$item" ]; then echo "The queue is empty - the GitHub refill (refill.yml) has not caught up."; exit 1; fi
           mkdir -p work
           cp "$item/moment.mp4" "$item/source.json" "$item/subs.json" work/
+          for f in hook.wav hook.json leadin.mp4; do [ -f "$item/$f" ] && cp "$item/$f" work/ || true; done
           echo "item=$(basename "$item")" >> "$GITHUB_OUTPUT"
           python -c "import json; s=json.load(open('work/source.json', encoding='utf-8')); print('moment:', s['title'], '|', s['channel'])"
       - name: Write the title
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python -u scripts/clip_title.py
+      - name: Voiced hook in front of the moment (when the refill made one)
+        run: python -u scripts/hook_mix.py
       - name: Render (blurred fill, dialogue subtitles)
         run: python -u scripts/clip_render.py
       - name: Quality check (decides publish vs hold)

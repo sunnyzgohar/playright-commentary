@@ -27,8 +27,10 @@ concurrency:
 jobs:
   refill:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
+      - name: Free disk space (the voice model and torch need ~15 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -55,3 +57,45 @@ jobs:
           if [ -z "$YTDLP_PROXY" ]; then echo "secret YTDLP_PROXY is not set"; exit 1; fi
           cd clips && git config user.name "playright-bot" && git config user.email "playright-bot@users.noreply.github.com" && cd ..
           python -u scripts/refill_cloud.py clips --top-up "${{ github.event.inputs.top_up || '12' }}" --max-new "${{ github.event.inputs.max_new || '6' }}"
+      # Voiced hooks (owner 2026-12-21): every queued moment gets a 4-5 s opening line in the owner's cloned voice
+      # (style A) over the footage just before the moment. Done here, twice a day, so the posting job stays fast.
+      - name: Hook lines + lead-in footage for moments that have none
+        if: ${{ !cancelled() }}
+        env:
+          YTDLP_PROXY: ${{ secrets.YTDLP_PROXY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          for d in clips/queue/*/; do
+            [ -f "$d/hook.json" ] || python -u scripts/hook_prep.py "$d" || echo "hook prep failed for $d (posts without a hook)"
+          done
+      - name: Cache the voice model
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: index-tts/checkpoints
+          key: indextts2-checkpoints-v1
+      - name: Install IndexTTS2
+        if: ${{ !cancelled() }}
+        run: |
+          [ -d index-tts/.git ] || { git clone -q https://github.com/index-tts/index-tts.git index-tts-src && rsync -a index-tts-src/ index-tts/ && rm -rf index-tts-src; }
+          pip install --quiet uv
+          cd index-tts && uv sync -q
+          [ -f checkpoints/config.yaml ] || uvx --from huggingface-hub hf download IndexTeam/IndexTTS-2 --local-dir=checkpoints
+      - name: Voice the hooks in the owner's voice (CPU)
+        if: ${{ !cancelled() }}
+        env:
+          VOICE: ${{ secrets.VOICE_NATURAL_B64 }}
+        run: |
+          printf '%s' "$VOICE" | base64 -d > "$RUNNER_TEMP/sample.ogg"
+          ffmpeg -v error -y -i "$RUNNER_TEMP/sample.ogg" -ac 1 -ar 24000 "$RUNNER_TEMP/sample.wav"
+          cd index-tts
+          uv run python ../scripts/hook_voice.py "$RUNNER_TEMP/sample.wav" $(ls -d ../clips/queue/*/ 2>/dev/null)
+      - name: Save the hooks to the queue
+        if: ${{ !cancelled() }}
+        run: |
+          cd clips
+          git add -A queue
+          git diff --cached --quiet && { echo "no new hooks"; exit 0; }
+          git commit -q -m "Voiced hooks for queued moments"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; git rebase --abort 2>/dev/null; sleep 15; done
+          echo "could not save the hooks this time - the next run adds them"
