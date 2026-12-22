@@ -66,7 +66,8 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           for d in clips/queue/*/; do
-            [ -f "$d/hook.json" ] || python -u scripts/hook_prep.py "$d" || echo "hook prep failed for $d (posts without a hook)"
+            # hook_prep skips items whose line is current; older (weaker) lines are rewritten and re-voiced
+            python -u scripts/hook_prep.py "$d" || echo "hook prep failed for $d (posts without a hook)"
           done
       - name: Cache the voice model
         if: ${{ !cancelled() }}

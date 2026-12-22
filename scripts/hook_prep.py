@@ -24,20 +24,74 @@ friendly YouTuber voice, BEFORE an official clip plays.
 Clip: {title!r} from {channel}.
 What is said in the clip: {said}
 
-Write ONE line of 6 to 13 words that makes people stay to watch the clip. Style for THIS one: {style}
-Talk like a person, not a narrator. Name the film or show. Never start with "Okay" or "So". Only claim what the title
-and the lines above support - no invented plot facts, no spoilers beyond the clip. No hashtags, no emojis, no quotes.
-Return JSON: {{"line": "..."}}"""
+Write 5 DIFFERENT candidate lines, 6 to 13 words each, that make people stay to watch the clip.
+Use these openers, one each: {styles}
+
+THE RULE THAT MATTERS: every line must hang on ONE concrete detail from the clip - a character's name, an object, a
+place, a situation, or a short phrase (max 4 words) actually said above. A line that would fit any other trailer if you
+swapped the title is a FAIL. Point the viewer at what to watch for, or open a question the clip answers.
+Good: "Watch what Bhairav does the second she says his name in MYSAA"
+Good: "Three questions in, and Lucia finally says it - GTA VI"
+Bad: "This line shocks!" / "The most emotional moment ever" / "Can you handle this scene?" (vague hype, no detail)
+
+Talk like a person, not a narrator. Name the film or show. Never start with "Okay" or "So". Never use these words:
+{banned}. Only claim what the title and the lines above support - no invented plot facts, no spoilers beyond the clip.
+No hashtags, no emojis, no quote marks.
+Return JSON: {{"lines": ["...", "...", "...", "...", "..."]}}"""
+
+JUDGE = """Pick the best opening hook for a YouTube Short of {title!r}. What is said in the clip: {said}
+
+Candidates:
+{cands}
+
+Best = most SPECIFIC (hangs on a real name, object or line from this clip, so it could not fit another trailer), makes
+a viewer curious about the next 20 seconds, sounds natural said out loud in under 5 seconds, and claims nothing the clip
+does not support. Return JSON: {{"best": <number>, "why": "..."}}"""
 
 # owner 2026-12-21: every hook opening "Okay, this..." gets stale - each clip gets a different kind of opener
 STYLES = [
-    "a direct question to the viewer (e.g. 'Would you trust this guy after that?')",
-    "an instant reaction (e.g. 'I did not see that line coming in ...')",
-    "a tease to wait (e.g. 'Watch his face when ... in the new ... trailer')",
-    "a bold opinion (e.g. 'This might be the best scene in ...')",
-    "a quick setup (e.g. 'The new ... trailer just dropped, and this moment...')",
-    "a challenge (e.g. 'Tell me this scene from ... isn't wild')",
+    "a direct question to the viewer",
+    "an instant reaction",
+    "a tease to wait for a specific beat ('Watch his face when...')",
+    "a bold opinion about a specific detail",
+    "a quick setup naming who/what is on screen",
+    "a challenge to the viewer",
 ]
+# owner 2026-12-22: "fix the weak hook lines" - first batch had "this line shocks!", "most emotional ... ever",
+# "Can you handle ...": vague hype that fits any trailer. Lines with these words are thrown out.
+BANNED = ["shock", "shocks", "shocking", "insane", "crazy", "epic", "wild", "intense", "emotional", "ever",
+          "mind", "blow", "handle", "unbelievable", "jaw", "dropping", "must-see", "amazing", "incredible", "goosebumps"]
+VERSION = 2                                            # hook.json older than this gets a new line (and a new voice)
+
+
+def write_line(src, said):
+    import random
+    import re
+    styles = random.sample(STYLES, 5)
+    cands = chat_json(HOOK.format(title=src["title"], channel=src["channel"], said=said,
+                                  styles="; ".join(styles), banned=", ".join(BANNED)),
+                      temperature=0.9, max_tokens=2500, effort="low").get("lines") or []
+    ok = []
+    for c in cands:
+        c = str(c).strip().strip('"').strip()
+        words = re.findall(r"[a-z'-]+", c.lower())
+        if not 5 <= len(c.split()) <= 15 or any(w in BANNED for w in words) or words[:1] in (["okay"], ["so"]):
+            print(f"  dropped: {c!r}", flush=True)
+            continue
+        ok.append(c)
+    if not ok:
+        raise SystemExit(f"hook line unusable: all candidates weak {cands!r}")
+    if len(ok) == 1:
+        return ok[0]
+    pick = chat_json(JUDGE.format(title=src["title"], said=said,
+                                  cands="\n".join(f"{i}. {c}" for i, c in enumerate(ok))),
+                     temperature=0, max_tokens=1500, effort="low")
+    try:
+        best = ok[int(pick.get("best"))]
+    except (TypeError, ValueError, IndexError):
+        best = ok[0]
+    print(f"  picked from {len(ok)}: {str(pick.get('why', ''))[:120]}", flush=True)
+    return best
 
 LEAD = 6.0
 
@@ -47,13 +101,17 @@ def main():
     src = json.loads((item / "source.json").read_text(encoding="utf-8"))
     subs = json.loads((item / "subs.json").read_text(encoding="utf-8")) if (item / "subs.json").exists() else []
     said = " / ".join(s["text"] for s in subs)[:600] or "(no dialogue - music and action)"
-    import random
-    line = (chat_json(HOOK.format(title=src["title"], channel=src["channel"], said=said, style=random.choice(STYLES)),
-                      temperature=0.8, max_tokens=1500, effort="low").get("line") or "").strip().strip('"')
-    if not 4 <= len(line.split()) <= 16:
-        raise SystemExit(f"hook line unusable: {line!r}")
-    (item / "hook.json").write_text(json.dumps({"line": line}, ensure_ascii=False), encoding="utf-8")
+    hj = item / "hook.json"
+    old = json.loads(hj.read_text(encoding="utf-8")) if hj.exists() else None
+    if old and old.get("v", 1) >= VERSION:
+        return                                         # already has a current line
+    line = write_line(src, said)
+    hj.write_text(json.dumps({"line": line, "v": VERSION}, ensure_ascii=False), encoding="utf-8")
     print(f"hook: {line}", flush=True)
+    if old:                                            # older weak line: new words, so the old voice goes too;
+        print(f"  replaced old line: {old.get('line')!r}", flush=True)   # the lead-in footage is kept
+        (item / "hook.wav").unlink(missing_ok=True)
+        return
 
     start = float(src.get("moment_start", 0))
     a = max(0.0, start - LEAD)
